@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
 ### Added
 
 - **Shipping a dependency inside the wheel.** `polybind_install_dep(<name> [RUNTIME [DESTINATION d]] [HEADERS [DESTINATION d]] [LICENSE [DESTINATION d]])` does the `install()` of the shared library, the headers and the license files of a dependency; calling it is the decision, there is no setting. `polybind_package(<package-dir> [TARGET t...])` installs `<package-dir>/polybind_runtime/__init__.py`, which the package imports first (`from . import polybind_runtime`): it registers the bundled DLL directories with `os.add_dll_directory()` on Windows, imports the Python package of every `runtime = true` dependency, and has `__version__`, `DEPS` and `DLL_DIRS`; the module targets get an `$ORIGIN` / `@loader_path` rpath to the bundled libraries. It also installs `polybind_runtime/bundle.json`, the report of what the build resolved and what went into the wheel.
@@ -14,6 +16,8 @@ the settings files).
 ### Removed
 
 - The dependency key `bundle`, which was only recorded and never did anything; it is an error now (ship with `polybind_install_dep()` in CMake).
+
+## [0.6.4] - 2026-11-28
 
 ### Fixed
 
