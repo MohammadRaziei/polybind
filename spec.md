@@ -27,7 +27,7 @@ Tools, each independent of the others and each reading the same settings:
 | settings | `polybind.toml` / `[tool.polybind]` | **[done]**, being revised (section 3) |
 | `deps` | native dependency declaration, resolution, lock | **[done]**: settings, lock, CMake resolver, record (M2, M3) |
 | build plugin | puts the declared dependencies into the build and runtime requirements | **[proposed]** + **[unverified]** |
-| `bundle` | ships a dependency's shared library inside our wheel | **[decided]** in principle |
+| `bundle` | ships a dependency's shared library inside our wheel: `polybind_install_dep()` in CMake, the report `polybind bundle` | **[implemented]** (section 8) |
 | `dispatch` | C++ headers: one Python name for a function that works on several kinds of data (section 15) | **[done]**, nanobind backend |
 | `vendor` | copies the dispatch headers and their CMake config into a project, with a stamp | **[done]** |
 
@@ -146,7 +146,6 @@ A dependency is a native library with a CMake package, usually also a pip packag
 | `prefer-provider` | string | `""` | order of `auto` (5.3) |
 | `runtime` | bool | `false` | also exported to `[project].dependencies` |
 | `buildtime` | bool | `true` | added to the build requirements |
-| `bundle` | bool | `false` | section 8 |
 | `python.*` | table | absent = provider off | 5.4 |
 | `fetch.*` | table | absent = provider off | 5.5 |
 
@@ -157,7 +156,7 @@ Validation (errors unless said otherwise):
 3. `version-spec` must follow 5.6 (no `rc`/`post` suffixes, no `*`);
 4. `prefer-provider` is one of `python`, `uv`, `pip`, `fetch`, `system`, or empty;
 5. `runtime = true` needs the python provider on, because only a pip package can be a Python requirement **[proposed]**;
-6. `bundle = true` together with `runtime = true`: warning, unless the Python import is really needed.
+6. `bundle` was a setting once; it is an error now (section 8: shipping is written in CMake).
 
 ### 5.2 Providers
 
@@ -288,18 +287,39 @@ Installer: `--installer auto|uv|pip` (uv when found, else pip), into the environ
 
 `polybind deps requirements --with-pyproject` prints the same list (kinds `group:<name>` and `all` too) for use in a pipeline.
 
-## 8. `bundle` **[decided]** in principle
+## 8. `bundle` **[implemented]**
 
-`bundle = true`: at CMake install time the dependency's runtime files (`.so`, `.dylib`, `.dll`) and its license files are installed next to our package inside our wheel.
+Shipping a dependency inside the wheel is not a setting: the project writes it in its CMakeLists, because every project has its own layout and polybind should not guess directories in TOML. Calling `polybind_install_dep()` is the decision; an `if()` around it is the project's own switch. (The key `bundle` of 0.2 to 0.6 was only recorded; it is an error now.)
 
-Mechanism **[unverified]**: `install(IMPORTED_RUNTIME_ARTIFACTS <targets> DESTINATION <package>)`, CMake 3.21 or newer.
+```cmake
+polybind_package(novasvg TARGET novasvg_py)                 # the package directory (a wheel path) and the module targets
+polybind_resolve_dep(libstb)
+polybind_install_dep(libstb)                                # RUNTIME and LICENSE, below novasvg/polybind_runtime/libstb/
+polybind_install_dep(libstb RUNTIME DESTINATION novasvg/sdk/lib HEADERS DESTINATION novasvg/sdk/include)
+```
+
+```python
+# novasvg/__init__.py, before the native module
+from . import polybind_runtime  # noqa: F401
+```
+
+- `polybind_install_dep(<name> [RUNTIME [DESTINATION d]] [HEADERS [DESTINATION d]] [LICENSE [DESTINATION d]])`: no keyword means `RUNTIME` and `LICENSE`. Without `DESTINATION` the files go to `<package>/polybind_runtime/<name>/{lib,include,licenses}`; `DESTINATION` needs no `polybind_package()`.
+  - `RUNTIME`: `install(IMPORTED_RUNTIME_ARTIFACTS ...)` (CMake 3.21) for an imported target, `install(TARGETS ... RUNTIME LIBRARY)` for one the fetch provider built. Targets that are not shared libraries are skipped (a warning when none is).
+  - `HEADERS`: `INTERFACE_INCLUDE_DIRECTORIES` without generator expressions (`$<BUILD_INTERFACE:...>` is read, `$<INSTALL_INTERFACE:...>` is skipped).
+  - `LICENSE`: `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` of the fetched source, or of the nearest directory above the package's CMake directory that has them (the `.dist-info` of the Python package included). A warning when there is none: redistributing a library means shipping its license.
+  - A dependency that is `runtime = true` and whose `RUNTIME` is installed warns: the wheel then depends on the Python package, which brings its own copy of the library.
+- `polybind_package(<package-dir> [TARGET t...] [RUNTIME_DIR name])`: once per project, before or after `polybind_install_dep()` (the files are written at the end of the top-level CMakeLists). It installs into `<package-dir>/polybind_runtime/`:
+  - `__init__.py`, the module the package imports first. Windows has no rpath: it calls `os.add_dll_directory()` for every directory with a bundled library that exists, and keeps the handles. It imports the Python package of every `runtime = true` dependency, which registers that package's own DLLs (the import a package that only links the library would otherwise forget). It has `__version__` (`SKBUILD_PROJECT_VERSION`, else `PROJECT_VERSION`), `DEPS` (name to version) and `DLL_DIRS`.
+  - `bundle.json`, the report (schema 1): `package`, `version`, `polybind` (the version that configured the build), and per resolved dependency `version`, `provider`, `runtime` and `installed`: for each of `runtime`, `headers`, `license` that was installed its `destination`, and for `runtime` the `targets` and `files` (file names are known for imported targets), for `license` the `files`. A dependency that was resolved but not shipped has `"installed": {}`.
+  - Every `TARGET` gets an `INSTALL_RPATH` (`$ORIGIN` on Linux, `@loader_path` on macOS) to the bundled library directories, relative to the package directory.
+- `polybind bundle PATH | --package NAME [--json]` reads the reports: of a `.whl`, of a directory (a package, a site-packages, an unpacked wheel), of a `bundle.json`, or of an importable package (found without importing it), and prints per dependency its version, provider and what of it is inside. Exit 2 when there is no report (the package was not built with `polybind_package()`) or its schema is not 1.
+- It is a module of the package that polybind writes, not a top-level package: two wheels would otherwise install the same directory.
 
 Constraints:
 
-- Two wheels that each bundle the same library load it twice into one process (duplicated state and symbols). Default is `false`; libspeech keeps httpp external.
-- Redistributing a binary means shipping its license.
-- Finding the library at runtime needs `$ORIGIN` (Linux), `@loader_path` (macOS), `os.add_dll_directory` (Windows). Not designed yet.
-- Overlaps with auditwheel, delocate and delvewheel; they must not conflict. Not designed yet.
+- Two wheels that each bundle the same library load it twice into one process (duplicated state and symbols). Shipping is opt-in per project; libspeech keeps httpp external.
+- A fetched dependency's own `install()` rules join ours (it is not `EXCLUDE_FROM_ALL`): with `fetch`, bundling installs what that project installs besides what `polybind_install_dep` does. Not designed yet.
+- Overlap with auditwheel, delocate and delvewheel: a library inside the wheel is found by them; not run anywhere but Linux. Windows (the `add_dll_directory` branch is tested with a fake `os`) and macOS are unverified.
 
 ## 9. `polybind.lock` **[decided]**
 
@@ -388,7 +408,7 @@ One parser (`polybind/cli.py`); every tool registers itself with `add_parser` in
 | M2 | **[done]** settings revision (`polybind.toml`, dashes, `schema`), dependency model and validation, lock reading and writing, `deps validate|list|requirements` |
 | M3 | CMake resolver with the python (uv, pip), fetch and system providers, `deps export`, `deps record`, `cmake-dir`; tests with local wheels and local git repositories **[done]** |
 | M4 | **[done]** the build plugin (7.2): a scikit-build-core dynamic-metadata provider, measured with pip and `python -m build` on Linux |
-| M5 | `bundle` |
+| M5 | **[done]** `bundle` as CMake functions and a report (section 8); Linux only so far |
 | M6 | `[[wrap.stubs]]` for `wrap` |
 
 ## 14. Open questions

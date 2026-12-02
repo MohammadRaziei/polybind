@@ -35,7 +35,7 @@ Verified in this chat: a real wheel built with `pip wheel .` contains `polybind/
 - Scope: hybrid C++/Python projects (httpp, mbedtls, liburlparser, libspeech); pure-Python deps stay in `pyproject.toml`, **no `[python-deps]` section** (read-only by `deps install`).
 - Provider is ON only if its table exists (`python.*` / `fetch.url`); `prefer-provider` only reorders `auto` and warns when its table is missing; `POLYBIND_DEPS_PROVIDER` forces one (values `auto|python|uv|pip|fetch|system`); no `INSTALLER` option.
 - Lock: separate `polybind.lock`, per dependency `tag` (may be a commit id), `provider` (`fetch|uv|pip`), optional `commit` (fetch only; moved-tag check only when present). Written only by `deps record`, which refuses after a pinned build.
-- `runtime` (default false) / `buildtime` (default true) / `bundle` (default false). `bundle` = ship the dependency's shared library inside our wheel (not designed yet); libspeech keeps httpp external (`bundle = false`, `runtime = true`).
+- `runtime` (default false) / `buildtime` (default true). Shipping a dependency's shared library inside our wheel is not a setting: `polybind_install_dep()` in the project's CMake (spec 8), reported in `polybind_runtime/bundle.json` and by `polybind bundle`; libspeech keeps httpp external (`runtime = true`).
 - `httpp` has no `python -m httpp --cmake-dir`; it is `python -m httpp py --cmake-dir`, so it writes `python.commands.cmake-dir = "<PYTHON> -m httpp py --cmake-dir"`.
 - `python.cmake-flag`, `python.module-cli`, `python.cmake-function` and `python.version-command` became `python.commands.cmake-dir` and `python.commands.version` (0.5.0): always the whole command (string or list); `<PYTHON>` is the interpreter, `<MODULE>` the module, a first word other than `<PYTHON>` is a console script found in the install's `bin`/`Scripts`, then PATH; defaults `<PYTHON> -m <MODULE> --cmake-dir` and `--version`, `""` for the version = package metadata. A version command that fails or prints nothing falls back to the metadata. Console scripts need `PYTHONPATH=<target>` to run (installed with `--target`), which the resolver sets. Only run on Linux/uv so far.
 - M4 done: `polybind/metadata.py` is a scikit-build-core dynamic-metadata provider (entry point `dynamic_metadata.provider` = `polybind.metadata`, used with `[[tool.dynamic-metadata]] provider = "polybind.metadata"`), no backend of ours. Measured with pip/`python -m build`: build requirements land in the isolated env, runtime ones in `Requires-Dist`, resolver finds them offline, sdist works with `sdist.include`. **Release needs a new version**: PyPI already has polybind 0.1.0 without the provider and pip prefers it over a local 0.1.0 (cost me one failed run). Version is now **0.2.0** (set with `polybind version minor +1`), `CHANGELOG.md` is written, dated 2026-11-12; no git tag created, nothing pushed or published. Linux and scikit-build-core 1.1.2 only.
@@ -52,7 +52,7 @@ Verified in this chat: a real wheel built with `pip wheel .` contains `polybind/
 ## What is NOT done
 
 1. M4 is done (see the decisions above). Left over: Windows/macOS, scikit-build-core older than 1.1.2 (minimum unknown), no build-time group selection (section 6 option a), and 0.2.0 is not tagged or published yet.
-2. **M5 `bundle`**: `install(IMPORTED_RUNTIME_ARTIFACTS ...)` (CMake 3.21), licenses, RPATH `$ORIGIN` / `@loader_path` / Windows DLL directory, interplay with auditwheel/delocate/delvewheel (libspeech disables repair on Windows because delvewheel failed). Unverified.
+2. **M5 `bundle`**: done on Linux (spec 8). Not run on Windows (the `add_dll_directory` branch is tested with a fake `os`) or macOS; interplay with auditwheel/delocate/delvewheel unverified; a fetched dependency's own `install()` rules join ours.
 3. **M6 `[[wrap.stubs]]`** for `wrap` (input, output, module-name).
 4. `polybind build`: undecided what it adds to `python -m build`; nothing written.
 5. Open questions (spec 14): group build requirements (a) selected at build time vs (b) never; lock format TOML vs JSON (TOML is implemented); `targets` default `<name>::<name>` (my guess); `runtime = true` requires the python provider (my rule); locked provider that cannot deliver: warning (implemented) vs error.
@@ -63,5 +63,5 @@ Verified in this chat: a real wheel built with `pip wheel .` contains `polybind/
 ## How to continue
 
 1. `unzip polybind.zip && cd polybind`, then the ctest command above must be green before anything else.
-2. Next: M5 `bundle` (item 2), or the CI matrix (item 6); ask the owner.
+2. Next: the CI matrix (item 6), which is also the only way to verify bundling on Windows and macOS; ask the owner.
 3. Keep `spec.md` and the code in step: when one changes, change the other in the same step.

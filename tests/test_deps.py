@@ -48,7 +48,6 @@ python.commands.cmake-dir = ["<PYTHON>", "-m", "httpp", "py", "--cmake-dir"]
 [deps.mbedtls]
 version-spec = ">=3.6,<4"
 fetch.url    = "https://example.invalid/mbedtls.git"
-bundle       = true
 
 [optional-deps.test.liburlparser]
 runtime   = true
@@ -75,7 +74,7 @@ def test_everything_has_a_default() -> None:
     assert dep.name == "x"  # type: ignore[attr-defined]
     assert (dep.description, dep.version_spec, dep.targets) == ("", "", ["x::x"])  # type: ignore[attr-defined]
     assert dep.find_package == "x" and dep.prefer_provider == ""  # type: ignore[attr-defined]
-    assert (dep.optional, dep.runtime, dep.buildtime, dep.bundle) == (False, False, True, False)  # type: ignore[attr-defined]
+    assert (dep.optional, dep.runtime, dep.buildtime) == (False, False, True)  # type: ignore[attr-defined]
     assert dep.python is None and dep.fetch is None and dep.providers == []  # type: ignore[attr-defined]
     assert warnings == []
 
@@ -133,7 +132,7 @@ def test_full_file(tmp_path: Path) -> None:
     assert url.fetch is not None and url.fetch.build_options == {"BUILD_PYTHON": "OFF"}
     assert url.providers == ["python", "fetch"]
     assert deps.deps["httpp"].python.cmake_dir_command == ["<PYTHON>", "-m", "httpp", "py", "--cmake-dir"]  # type: ignore[union-attr]
-    assert deps.deps["mbedtls"].bundle and deps.deps["mbedtls"].providers == ["fetch"]
+    assert deps.deps["mbedtls"].providers == ["fetch"]
     assert list(deps.groups["test"]) == ["liburlparser"]
     assert deps.groups["test"]["liburlparser"].group == "test"
     assert deps.warnings == []
@@ -218,9 +217,9 @@ def test_prefer_provider_without_its_table_warns() -> None:
     assert warnings == []
 
 
-def test_bundle_with_runtime_warns() -> None:
-    _, warnings = parse({"bundle": True, "runtime": True, "python": {}})
-    assert len(warnings) == 1 and "bundle and runtime are both true" in warnings[0]
+def test_bundle_key_was_removed() -> None:
+    with pytest.raises(ConfigError, match=r"bundle was removed.*polybind_install_dep"):
+        parse({"bundle": True})
 
 
 # --------------------------------------------------------------------------- requirements
@@ -349,7 +348,6 @@ def test_cli_list(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "liburlparser" in out and "providers: python, fetch" in out
     assert "test/liburlparser" in out
-    assert "bundle" in out
 
 
 def test_cli_list_json(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

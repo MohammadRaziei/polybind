@@ -7,6 +7,7 @@ registers itself with ``add_parser``; this module only builds the root parser an
     polybind version   :mod:`polybind.version`  show, change and tag the project version
     polybind deps      :mod:`polybind.deps`     native dependencies
     polybind config    :mod:`polybind.config`   the effective settings
+    polybind bundle    :mod:`polybind.bundle`   what a wheel has bundled from its native dependencies
     polybind cmake-dir                          the directory of PolybindDeps.cmake
     polybind wrap      :mod:`polybind.wrap`     one Python class for C++ template variants in a .pyi stub
 
@@ -52,7 +53,7 @@ def _cmake_dir(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from polybind import config, deps, vendor, version, wrap
+    from polybind import bundle, config, deps, vendor, version, wrap
 
     parser = argparse.ArgumentParser(
         prog="polybind",
@@ -68,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     version.add_parser(subs)
     deps.add_parser(subs)
     config.add_parser(subs)
+    bundle.add_parser(subs)
     subs.add_parser(
         "cmake-dir",
         help="print the directory of PolybindDeps.cmake",

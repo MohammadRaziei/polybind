@@ -17,6 +17,7 @@
 | `polybind version` | show, change and tag the project version (header, `pyproject.toml`, git tags) and keep the files that repeat it in step |
 | `polybind deps` | declare, resolve, lock and install the native dependencies of a project |
 | `polybind config` | print the effective settings and where each one came from |
+| `polybind bundle` | show what a wheel or an installed package has bundled from its native dependencies (`polybind_runtime/bundle.json`) |
 | `polybind cmake-dir` | print the directory of `PolybindDeps.cmake` for `include()` |
 | `polybind wrap` | one Python class for the C++ template variants in a `.pyi` stub (the rest of this page) |
 | `polybind vendor` | copy the C++ dispatch helpers (headers and CMake config) into a project that must build without polybind installed |

@@ -51,7 +51,7 @@ _SPEC_ITEM = re.compile(r"^(~=|==|!=|<=|>=|<|>)\s*[0-9]+(\.[0-9]+)*$")
 
 DEP_KEYS = {
     "description", "version-spec", "targets", "find-package", "optional", "prefer-provider",
-    "runtime", "buildtime", "bundle", "python", "fetch",
+    "runtime", "buildtime", "python", "fetch",
 }
 PYTHON_KEYS = {"package", "module", "commands"}
 COMMAND_KEYS = {"cmake-dir", "version"}
@@ -97,7 +97,6 @@ class Dependency:
     prefer_provider: str
     runtime: bool
     buildtime: bool
-    bundle: bool
     python: PythonProvider | None
     fetch: FetchProvider | None
 
@@ -232,6 +231,11 @@ def parse_dependency(
         raise ConfigError(f"{origin}: invalid dependency name '{name}'")
     if not isinstance(data, dict):
         raise ConfigError(f"{origin}: [{where}] must be a table")
+    if "bundle" in data:
+        raise ConfigError(
+            f"{origin}: {where}.bundle was removed: shipping a dependency inside the wheel is written in CMake, "
+            "`polybind_install_dep(<name> RUNTIME DESTINATION <dir> ...)` (spec 8)"
+        )
     t = _Table(data, where, origin, DEP_KEYS)
 
     spec = t.string("version-spec", "")
@@ -243,16 +247,12 @@ def parse_dependency(
     buildtime = t.boolean("buildtime", True)
     if not runtime and not buildtime:
         raise ConfigError(f"{origin}: {where}: runtime and buildtime are both false, it would go nowhere")
-    bundle = t.boolean("bundle", False)
 
     python = _parse_python(name, data["python"], where, origin) if "python" in data else None
     fetch = _parse_fetch(data["fetch"], where, origin) if "fetch" in data else None
 
     if runtime and python is None:
         raise t.error("runtime", "needs the python provider ([...python] table): only a pip package can be a requirement")
-    if bundle and runtime:
-        warnings.append(f"{origin}: {where}: bundle and runtime are both true; the library is inside the wheel, "
-                        "keep runtime only if the Python import is really needed")
     if prefer in ("python", "uv", "pip") and python is None:
         warnings.append(f"{origin}: {where}: prefer-provider = {prefer}, but [{where}.python] is not set")
     if prefer == "fetch" and fetch is None:
@@ -265,7 +265,7 @@ def parse_dependency(
         targets=t.strings("targets", [f"{name}::{name}"]),
         find_package=t.string("find-package", name, empty=False),
         optional=t.boolean("optional", False),
-        prefer_provider=prefer, runtime=runtime, buildtime=buildtime, bundle=bundle,
+        prefer_provider=prefer, runtime=runtime, buildtime=buildtime,
         python=python, fetch=fetch,
     )
 
@@ -355,8 +355,7 @@ def check_lock(deps: Dependencies, lock: Lock) -> tuple[list[str], list[str]]:
 
 
 def _describe(dep: Dependency) -> str:
-    flags = [f for f, on in (("build", dep.buildtime), ("runtime", dep.runtime), ("bundle", dep.bundle),
-                              ("optional", dep.optional)) if on]
+    flags = [f for f, on in (("build", dep.buildtime), ("runtime", dep.runtime), ("optional", dep.optional)) if on]
     name = dep.name if dep.group is None else f"{dep.group}/{dep.name}"
     spec = dep.version_spec or "any"
     return f"{name:<24} {spec:<16} providers: {', '.join(dep.providers) or 'none':<14} {' '.join(flags)}"

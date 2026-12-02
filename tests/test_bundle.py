@@ -1,0 +1,232 @@
+"""tests/test_bundle.py: shipping a dependency inside the wheel: polybind_package() and polybind_install_dep() of cmake/PolybindDeps.cmake.
+
+Real CMake installs into a prefix; the module that polybind writes into the wheel is run with a fake Windows.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import zipfile
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from test_resolver import CMAKE, GIT, Project, make_wheel, run_cmake
+
+from polybind.cli import main as cli_main
+
+pytestmark = [
+    pytest.mark.skipif(CMAKE is None or GIT is None, reason="needs cmake and git"),
+    pytest.mark.skipif(sys.platform == "win32", reason="the fake shared library is an ELF/Mach-O name"),
+]
+
+LIBRARY = "libfakelib.dylib" if sys.platform == "darwin" else "libfakelib.so"
+SETTINGS = '[deps.fakelib]\nversion-spec = ">=2,<3"\n'
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    return Project(tmp_path)
+
+
+def fake_package(root: Path) -> Path:
+    """A CMake package (what a `system` provider finds) with an imported shared library, a header and a license."""
+    package = root / "fakelib-cmake"
+    (package / "include").mkdir(parents=True)
+    (package / "include" / "fakelib.h").write_text("#pragma once\n")
+    (package / LIBRARY).write_bytes(b"not really a library")
+    (package / "LICENSE.txt").write_text("MIT, fakelib\n")
+    (package / "fakelibConfig.cmake").write_text(
+        "set(fakelib_VERSION 2.2.0)\n"
+        "add_library(fakelib::fakelib SHARED IMPORTED)\n"
+        f'set_target_properties(fakelib::fakelib PROPERTIES IMPORTED_LOCATION "{package.as_posix()}/{LIBRARY}"\n'
+        f'    INTERFACE_INCLUDE_DIRECTORIES "{package.as_posix()}/include")\n'
+    )
+    return package
+
+
+def build_and_install(project: Project, package: Path, body: str) -> Path:
+    project.write(SETTINGS, body)
+    project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
+    prefix = project.root / "prefix"
+    run_cmake("--install", str(project.build), "--prefix", str(prefix))
+    return prefix
+
+
+def load_runtime(path: Path, monkeypatch: pytest.MonkeyPatch, *, windows: bool = False) -> tuple[ModuleType, list[str]]:
+    """Import the module polybind wrote; with `windows`, as if it ran there (os.add_dll_directory records its argument)."""
+    added: list[str] = []
+    if windows:
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(os, "add_dll_directory", lambda directory: added.append(directory) or object(), raising=False)
+    spec = importlib.util.spec_from_file_location("polybind_runtime_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module, added
+
+
+def test_bundle_installs_library_and_license_below_the_package(project: Project, tmp_path: Path) -> None:
+    prefix = build_and_install(
+        project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    )
+    runtime = prefix / "mypkg" / "polybind_runtime"
+    assert (runtime / "fakelib" / "lib" / LIBRARY).read_bytes() == b"not really a library"
+    assert (runtime / "fakelib" / "licenses" / "LICENSE.txt").read_text() == "MIT, fakelib\n"
+    assert not (runtime / "fakelib" / "include").exists()  # HEADERS was not asked for: no keyword means RUNTIME and LICENSE
+    assert (runtime / "__init__.py").is_file()
+
+
+def test_keywords_choose_what_is_installed_and_destinations_are_the_projects(project: Project, tmp_path: Path) -> None:
+    body = (
+        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\n"
+        "polybind_install_dep(fakelib HEADERS DESTINATION mypkg/sdk/include RUNTIME DESTINATION mypkg/sdk/lib)"
+    )
+    prefix = build_and_install(project, fake_package(tmp_path), body)
+    assert (prefix / "mypkg" / "sdk" / "include" / "fakelib.h").is_file()
+    assert (prefix / "mypkg" / "sdk" / "lib" / LIBRARY).is_file()
+    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib").exists()  # LICENSE was not asked for
+
+
+def test_nothing_is_installed_unless_the_project_asks(project: Project, tmp_path: Path) -> None:
+    prefix = build_and_install(project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)")
+    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib").exists()
+    module, _ = load_runtime(prefix / "mypkg" / "polybind_runtime" / "__init__.py", pytest.MonkeyPatch())
+    assert module.DEPS == {"fakelib": "2.2.0"}
+    assert module.DLL_DIRS == ()
+
+
+def test_the_module_registers_the_dll_directory_on_windows_only(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    prefix = build_and_install(project, fake_package(tmp_path), body)
+    init = prefix / "mypkg" / "polybind_runtime" / "__init__.py"
+
+    module, added = load_runtime(init, monkeypatch)
+    assert added == [] and module.DLL_DIRS == ("fakelib/lib",)
+    assert module.DEPS == {"fakelib": "2.2.0"}
+
+    _, added = load_runtime(init, monkeypatch, windows=True)
+    assert [Path(d) for d in added] == [init.parent / "fakelib" / "lib"]
+
+
+def test_a_directory_that_is_not_there_is_not_registered(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    prefix = build_and_install(project, fake_package(tmp_path), body)
+    init = prefix / "mypkg" / "polybind_runtime" / "__init__.py"
+    (init.parent / "fakelib" / "lib" / LIBRARY).unlink()
+    (init.parent / "fakelib" / "lib").rmdir()
+    _, added = load_runtime(init, monkeypatch, windows=True)
+    assert added == []
+
+
+def test_module_target_gets_an_rpath_to_the_bundled_library(project: Project, tmp_path: Path) -> None:
+    package = fake_package(tmp_path)
+    project.write(SETTINGS)
+    (project.src / "mod.c").write_text("int mod(void) { return 0; }\n")
+    (project.src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES C)\n"
+        f'include("{Path(__file__).resolve().parent.parent.as_posix()}/polybind/cmake/PolybindDeps.cmake")\n'
+        "polybind_deps_load()\n"
+        "add_library(mod MODULE mod.c)\n"
+        "polybind_package(mypkg TARGET mod)\n"
+        "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib RUNTIME DESTINATION mypkg/sdk/lib)\n"
+        'function(show_rpath)\n'
+        '    get_target_property(rpath mod INSTALL_RPATH)\n'
+        '    message(STATUS "RPATH=${rpath}")\n'
+        'endfunction()\n'
+        'cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL show_rpath)\n'
+    )
+    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
+    origin = "@loader_path" if sys.platform == "darwin" else "$ORIGIN"
+    assert f"RPATH={origin}/sdk/lib" in out.stdout
+
+
+def test_runtime_dependency_is_imported_by_the_module(project: Project, tmp_path: Path) -> None:
+    make_wheel(project.wheels, "fakelib", "2.2.0")
+    project.write('[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
+                  "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)")
+    project.configure()
+    prefix = project.root / "prefix"
+    run_cmake("--install", str(project.build), "--prefix", str(prefix))
+    text = (prefix / "mypkg" / "polybind_runtime" / "__init__.py").read_text()
+    assert "import fakelib  # noqa: F401" in text
+    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib").exists()  # not installed: only the Python import
+
+
+def test_install_dep_needs_a_destination_without_polybind_package(project: Project, tmp_path: Path) -> None:
+    project.write(SETTINGS, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)")
+    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}", check=False)
+    assert out.returncode != 0
+    assert "give `RUNTIME DESTINATION <dir>` or call polybind_package() first" in out.stdout
+
+
+def test_bundling_a_runtime_dependency_warns(project: Project, tmp_path: Path) -> None:
+    make_wheel(project.wheels, "fakelib", "2.2.0")
+    project.write('[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
+                  "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib RUNTIME)")
+    out = project.configure(check=False)
+    assert "bundled and runtime = true" in out.stdout or "none of its targets" in out.stdout
+
+
+def test_bundle_key_of_the_settings_is_an_error(project: Project, tmp_path: Path) -> None:
+    project.write(SETTINGS + "bundle = true\n", "polybind_resolve_dep(fakelib)")
+    out = project.configure(check=False)
+    assert out.returncode != 0 and "bundle was removed" in out.stdout
+
+
+def test_report_says_what_was_resolved_and_what_was_installed(project: Project, tmp_path: Path) -> None:
+    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib HEADERS RUNTIME LICENSE)"
+    prefix = build_and_install(project, fake_package(tmp_path), body)
+    report = json.loads((prefix / "mypkg" / "polybind_runtime" / "bundle.json").read_text())
+    assert report["schema"] == 1 and report["package"] == "mypkg"
+    assert report["polybind"]  # the version of the polybind that configured the build
+    assert report["dependencies"] == {
+        "fakelib": {
+            "version": "2.2.0",
+            "provider": "system",
+            "runtime": False,
+            "installed": {
+                "runtime": {
+                    "destination": "mypkg/polybind_runtime/fakelib/lib",
+                    "targets": ["fakelib::fakelib"],
+                    "files": [LIBRARY],
+                },
+                "headers": {"destination": "mypkg/polybind_runtime/fakelib/include"},
+                "license": {"destination": "mypkg/polybind_runtime/fakelib/licenses", "files": ["LICENSE.txt"]},
+            },
+        }
+    }
+
+
+def test_report_lists_a_dependency_that_is_not_bundled(project: Project, tmp_path: Path) -> None:
+    prefix = build_and_install(project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)")
+    report = json.loads((prefix / "mypkg" / "polybind_runtime" / "bundle.json").read_text())
+    assert report["dependencies"]["fakelib"]["installed"] == {}
+
+
+def test_polybind_bundle_reads_the_installed_package_and_a_wheel(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    prefix = build_and_install(project, fake_package(tmp_path), body)
+
+    assert cli_main(["bundle", str(prefix)]) == 0
+    text = capsys.readouterr().out
+    assert "fakelib 2.2.0 (system)" in text
+    assert f"[{LIBRARY}]" in text and "mypkg/polybind_runtime/fakelib/lib" in text and "[LICENSE.txt]" in text
+
+    wheel = tmp_path / "mypkg-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for path in sorted(p for p in prefix.rglob("*") if p.is_file()):
+            archive.write(path, path.relative_to(prefix).as_posix())
+    assert cli_main(["bundle", str(wheel), "--json"]) == 0
+    (entry,) = json.loads(capsys.readouterr().out)
+    assert entry["location"] == "mypkg-1.0-py3-none-any.whl:mypkg/polybind_runtime/bundle.json"
+    assert entry["dependencies"]["fakelib"]["installed"]["license"]["files"] == ["LICENSE.txt"]
