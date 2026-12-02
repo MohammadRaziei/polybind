@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-02
+
+### Fixed
+
+- **`polybind_runtime/__init__.py` no longer fails when the Python package of a `runtime = true` dependency is not installed.** It did a plain `import <package>`, so a build tree (the install tree of a CMake-driven build, a sanitizer build), where the dependency's wheel is not on `sys.path`, could not `import` the project at all. A missing package is skipped; any other error is still raised.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

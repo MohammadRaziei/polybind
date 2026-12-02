@@ -787,7 +787,8 @@ endfunction()
 # polybind_package() also installs, into <package-dir>/<RUNTIME_DIR>/:
 #   __init__.py   a small module that the package imports first: `from . import polybind_runtime`. It registers the
 #                 bundled DLL directories with os.add_dll_directory() on Windows (a wheel has no rpath there), imports the
-#                 Python package of every `runtime = true` dependency (which does the same for its own DLLs), and has
+#                 Python package of every `runtime = true` dependency (which does the same for its own DLLs; not being
+#                 installed is fine, as in a build tree), and has
 #                 __version__, DEPS (name -> version) and DLL_DIRS.
 #   bundle.json   the report: every dependency the build resolved (version, provider) and what of it went into the wheel
 #                 (destination, file names). `polybind bundle <wheel | directory>` reads it.
@@ -1120,8 +1121,13 @@ function(_polybind_package_finalize)
         _polybind_json_get(_runtime "${_json}" dependencies ${_n} runtime)
         string(APPEND _deps_py "    \"${_n}\": \"${_version}\",\n")
         if(_runtime)
+            # Missing is fine in a build tree (a CMake-driven build, a sanitizer build): the wheel of the dependency is not on
+            # sys.path there and the module is found through its runpath. Any other error, a DLL that does not load, is real.
             _polybind_json_get(_module "${_json}" dependencies ${_n} python module)
-            string(APPEND _imports "import ${_module}  # noqa: F401  (runtime dependency ${_n})\n")
+            string(REGEX REPLACE "\\..*$" "" _top "${_module}")
+            string(APPEND _imports "try:\n    import ${_module}  # noqa: F401  (runtime dependency ${_n})\n"
+                "except ModuleNotFoundError as _error:  # not installed: a build tree\n"
+                "    if _error.name not in (\"${_module}\", \"${_top}\"):\n        raise\n")
         endif()
     endforeach()
 

@@ -230,3 +230,26 @@ def test_polybind_bundle_reads_the_installed_package_and_a_wheel(
     (entry,) = json.loads(capsys.readouterr().out)
     assert entry["location"] == "mypkg-1.0-py3-none-any.whl:mypkg/polybind_runtime/bundle.json"
     assert entry["dependencies"]["fakelib"]["installed"]["license"]["files"] == ["LICENSE.txt"]
+
+
+def test_a_runtime_dependency_that_is_not_installed_is_skipped_but_its_own_errors_are_not(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_wheel(project.wheels, "fakelib", "2.2.0")
+    project.write(
+        '[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
+        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)",
+    )
+    project.configure()
+    run_cmake("--install", str(project.build), "--prefix", str(project.root / "prefix"))
+    init = project.root / "prefix" / "mypkg" / "polybind_runtime" / "__init__.py"
+
+    monkeypatch.delitem(sys.modules, "fakelib", raising=False)
+    load_runtime(init, monkeypatch)  # no `fakelib` on sys.path: a build tree
+
+    package = tmp_path / "site" / "fakelib"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("import a_module_that_fakelib_needs\n")
+    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+    with pytest.raises(ModuleNotFoundError, match="a_module_that_fakelib_needs"):
+        load_runtime(init, monkeypatch)
