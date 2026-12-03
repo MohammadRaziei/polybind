@@ -787,8 +787,8 @@ endfunction()
 # polybind_package() also installs, into <package-dir>/<RUNTIME_DIR>/:
 #   __init__.py   a small module that the package imports first: `from . import polybind_runtime`. It registers the
 #                 bundled DLL directories with os.add_dll_directory() on Windows (a wheel has no rpath there), imports the
-#                 Python package of every `runtime = true` dependency (which does the same for its own DLLs; not being
-#                 installed is fine, as in a build tree), and has
+#                 Python package of every `runtime = true` dependency (which does the same for its own DLLs; only there:
+#                 the rpath does it elsewhere; not being installed is fine, as in a build tree), and has
 #                 __version__, DEPS (name -> version) and DLL_DIRS.
 #   bundle.json   the report: every dependency the build resolved (version, provider) and what of it went into the wheel
 #                 (destination, file names). `polybind bundle <wheel | directory>` reads it.
@@ -1125,9 +1125,9 @@ function(_polybind_package_finalize)
             # sys.path there and the module is found through its runpath. Any other error, a DLL that does not load, is real.
             _polybind_json_get(_module "${_json}" dependencies ${_n} python module)
             string(REGEX REPLACE "\\..*$" "" _top "${_module}")
-            string(APPEND _imports "try:\n    import ${_module}  # noqa: F401  (runtime dependency ${_n})\n"
-                "except ModuleNotFoundError as _error:  # not installed: a build tree\n"
-                "    if _error.name not in (\"${_module}\", \"${_top}\"):\n        raise\n")
+            string(APPEND _imports "    try:\n        import ${_module}  # noqa: F401  (runtime dependency ${_n})\n"
+                "    except ModuleNotFoundError as _error:  # not installed: a build tree\n"
+                "        if _error.name not in (\"${_module}\", \"${_top}\"):\n            raise\n")
         endif()
     endforeach()
 
@@ -1141,12 +1141,12 @@ function(_polybind_package_finalize)
     file(WRITE "${_module}" [=[
 """Made by polybind (polybind_package in CMake). Import it first thing in the package: `from . import polybind_runtime`.
 
-It makes the bundled shared libraries findable on Windows, which has no rpath, and imports the Python packages
-the wheel depends on at run time. Do not edit: it is written again by every build.
+It makes the shared libraries findable on Windows, which has no rpath: the bundled ones, and the ones of the Python
+packages the wheel depends on at run time (importing such a package registers its DLL directory). Elsewhere it does
+nothing, the rpath of the module does that. Do not edit: it is written again by every build.
 """
 
 import os as _os
-import sys as _sys
 
 ]=])
     file(APPEND "${_module}" "__version__ = \"${_project_version}\"\n\n")
@@ -1154,13 +1154,12 @@ import sys as _sys
     file(APPEND "${_module}" "# Directories with bundled shared libraries, relative to this file.\nDLL_DIRS = (\n${_dll_py})\n\n")
     file(APPEND "${_module}" [=[
 _dll_handles = []
-if _sys.platform == "win32" and hasattr(_os, "add_dll_directory"):
+if hasattr(_os, "add_dll_directory"):  # Windows only: the function is asked for, not the platform
     _here = _os.path.dirname(_os.path.abspath(__file__))
     for _relative in DLL_DIRS:
         _directory = _os.path.normpath(_os.path.join(_here, *_relative.split("/")))
         if _os.path.isdir(_directory):
             _dll_handles.append(_os.add_dll_directory(_directory))  # a handle that is dropped removes the directory
-
 ]=])
     file(APPEND "${_module}" "${_imports}")
     install(FILES "${_module}" DESTINATION "${_root}")

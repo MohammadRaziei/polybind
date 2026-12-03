@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-03
+
+### Fixed
+
+- **`polybind_runtime/__init__.py` imports the Python package of a `runtime = true` dependency only where there is no rpath.** 0.7.1 imported it on every platform, so on Linux and macOS `import <project>` loaded a package that only Windows needs: a project that deliberately does not import the dependency off Windows (novasvg's `test_import_registers_the_libstb_dll_directory_only_where_there_is_one`) failed on macOS. Now the whole of the module's work, the bundled DLL directories and the imports, runs only if `os.add_dll_directory` exists (the function is asked for, not the platform), as the rest of the module already did for the directories.
+
 ## [0.7.1] - 2026-12-02
 
 ### Fixed

@@ -232,9 +232,7 @@ def test_polybind_bundle_reads_the_installed_package_and_a_wheel(
     assert entry["dependencies"]["fakelib"]["installed"]["license"]["files"] == ["LICENSE.txt"]
 
 
-def test_a_runtime_dependency_that_is_not_installed_is_skipped_but_its_own_errors_are_not(
-    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def install_runtime_dependency_module(project: Project) -> Path:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(
         '[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
@@ -242,14 +240,36 @@ def test_a_runtime_dependency_that_is_not_installed_is_skipped_but_its_own_error
     )
     project.configure()
     run_cmake("--install", str(project.build), "--prefix", str(project.root / "prefix"))
-    init = project.root / "prefix" / "mypkg" / "polybind_runtime" / "__init__.py"
+    return project.root / "prefix" / "mypkg" / "polybind_runtime" / "__init__.py"
 
+
+def broken_fakelib(site: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A `fakelib` that is installed but fails on a module of its own."""
+    (site / "fakelib").mkdir(parents=True)
+    (site / "fakelib" / "__init__.py").write_text("import a_module_that_fakelib_needs\n")
     monkeypatch.delitem(sys.modules, "fakelib", raising=False)
-    load_runtime(init, monkeypatch)  # no `fakelib` on sys.path: a build tree
+    monkeypatch.syspath_prepend(str(site))
 
-    package = tmp_path / "site" / "fakelib"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("import a_module_that_fakelib_needs\n")
-    monkeypatch.syspath_prepend(str(tmp_path / "site"))
+
+def test_a_runtime_dependency_that_is_not_installed_is_skipped(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    init = install_runtime_dependency_module(project)
+    monkeypatch.delitem(sys.modules, "fakelib", raising=False)
+    load_runtime(init, monkeypatch, windows=True)  # no `fakelib` on sys.path: a build tree
+
+
+def test_an_error_of_an_installed_runtime_dependency_is_raised(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    init = install_runtime_dependency_module(project)
+    broken_fakelib(tmp_path / "site", monkeypatch)
     with pytest.raises(ModuleNotFoundError, match="a_module_that_fakelib_needs"):
-        load_runtime(init, monkeypatch)
+        load_runtime(init, monkeypatch, windows=True)
+
+
+def test_runtime_dependencies_are_not_imported_where_the_rpath_does_the_work(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    init = install_runtime_dependency_module(project)
+    broken_fakelib(tmp_path / "site", monkeypatch)
+    load_runtime(init, monkeypatch)  # not Windows: no import, so the broken package cannot fail it
+    assert "fakelib" not in sys.modules
