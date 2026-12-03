@@ -786,10 +786,9 @@ endfunction()
 #
 # polybind_package() also installs, into <package-dir>/<RUNTIME_DIR>/:
 #   __init__.py   a small module that the package imports first: `from . import polybind_runtime`. It registers the
-#                 bundled DLL directories with os.add_dll_directory() on Windows (a wheel has no rpath there), imports the
-#                 Python package of every `runtime = true` dependency (which does the same for its own DLLs; only there:
-#                 the rpath does it elsewhere; not being installed is fine, as in a build tree), and has
-#                 __version__, DEPS (name -> version) and DLL_DIRS.
+#                 bundled DLL directories with os.add_dll_directory() on Windows (a wheel has no rpath there), and the
+#                 directory of the shared library of every `runtime = true` dependency's Python package (found on sys.path,
+#                 not imported; the rpath does it elsewhere), and has __version__, DEPS (name -> version), DLL_DIRS and RUNTIME_DLL_DIRS.
 #   bundle.json   the report: every dependency the build resolved (version, provider) and what of it went into the wheel
 #                 (destination, file names). `polybind bundle <wheel | directory>` reads it.
 # TARGET modules get an INSTALL_RPATH ($ORIGIN, @loader_path) that finds the bundled libraries on Linux and macOS.
@@ -1089,6 +1088,64 @@ function(_polybind_bundle_entry out name)
     set(${out} "{\"version\": ${_v}, \"provider\": ${_p}, \"runtime\": ${_r}, \"installed\": {${_installed_joined}}}" PARENT_SCOPE)
 endfunction()
 
+# _polybind_runtime_dll_dir(<out> <name>): the directory with the shared library of the Python package of dependency <name>,
+# relative to that package (`sdk/lib` for libstb), or empty. The package is the directory named like the top module of the
+# dependency's `python.module` above the library.
+function(_polybind_runtime_dll_dir out name)
+    set(${out} "" PARENT_SCOPE)
+    get_property(_json GLOBAL PROPERTY POLYBIND_DEPS_JSON)
+    _polybind_json_get(_module "${_json}" dependencies ${name} python module)
+    if(NOT _module)
+        return()
+    endif()
+    string(REGEX REPLACE "\\..*$" "" _top "${_module}")
+    string(JSON _entry GET "${_json}" dependencies ${name})
+    string(JSON _nt ERROR_VARIABLE _e LENGTH "${_entry}" targets)
+    if(_e OR _nt EQUAL 0)
+        return()
+    endif()
+    math(EXPR _last "${_nt} - 1")
+    foreach(_i RANGE ${_last})
+        string(JSON _t GET "${_entry}" targets ${_i})
+        if(NOT TARGET ${_t})
+            continue()
+        endif()
+        get_target_property(_alias ${_t} ALIASED_TARGET)
+        if(_alias)
+            set(_t ${_alias})
+        endif()
+        get_target_property(_type ${_t} TYPE)
+        get_target_property(_imported ${_t} IMPORTED)
+        if(NOT _imported OR NOT _type STREQUAL "SHARED_LIBRARY")
+            continue()
+        endif()
+        foreach(_property IMPORTED_LOCATION IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO
+                          IMPORTED_LOCATION_MINSIZEREL IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION_DEBUG)
+            get_target_property(_location ${_t} ${_property})
+            if(_location)
+                break()
+            endif()
+        endforeach()
+        if(NOT _location)
+            continue()
+        endif()
+        get_filename_component(_dir "${_location}" DIRECTORY)
+        set(_root "${_dir}")
+        foreach(_level RANGE 8)
+            get_filename_component(_leaf "${_root}" NAME)
+            if(_leaf STREQUAL _top)
+                cmake_path(RELATIVE_PATH _dir BASE_DIRECTORY "${_root}" OUTPUT_VARIABLE _relative)
+                if(NOT _relative)
+                    set(_relative ".")
+                endif()
+                set(${out} "${_relative}" PARENT_SCOPE)
+                return()
+            endif()
+            get_filename_component(_root "${_root}" DIRECTORY)
+        endforeach()
+    endforeach()
+endfunction()
+
 # The end of the top-level CMakeLists: write polybind_runtime/__init__.py and bundle.json, set the rpath of the module targets.
 function(_polybind_package_finalize)
     get_property(_json GLOBAL PROPERTY POLYBIND_DEPS_JSON)
@@ -1109,7 +1166,7 @@ function(_polybind_package_finalize)
     endforeach()
 
     set(_deps_py "")
-    set(_imports "")
+    set(_runtime_py "")
     polybind_deps_names(_names)
     foreach(_n IN LISTS _names)
         _polybind_deps_uname(_uname "${_n}")
@@ -1121,13 +1178,12 @@ function(_polybind_package_finalize)
         _polybind_json_get(_runtime "${_json}" dependencies ${_n} runtime)
         string(APPEND _deps_py "    \"${_n}\": \"${_version}\",\n")
         if(_runtime)
-            # Missing is fine in a build tree (a CMake-driven build, a sanitizer build): the wheel of the dependency is not on
-            # sys.path there and the module is found through its runpath. Any other error, a DLL that does not load, is real.
-            _polybind_json_get(_module "${_json}" dependencies ${_n} python module)
-            string(REGEX REPLACE "\\..*$" "" _top "${_module}")
-            string(APPEND _imports "    try:\n        import ${_module}  # noqa: F401  (runtime dependency ${_n})\n"
-                "    except ModuleNotFoundError as _error:  # not installed: a build tree\n"
-                "        if _error.name not in (\"${_module}\", \"${_top}\"):\n            raise\n")
+            _polybind_runtime_dll_dir(_relative ${_n})
+            if(_relative)
+                _polybind_json_get(_module "${_json}" dependencies ${_n} python module)
+                string(REGEX REPLACE "\\..*$" "" _top "${_module}")
+                string(APPEND _runtime_py "    \"${_top}\": \"${_relative}\",\n")
+            endif()
         endif()
     endforeach()
 
@@ -1142,8 +1198,8 @@ function(_polybind_package_finalize)
 """Made by polybind (polybind_package in CMake). Import it first thing in the package: `from . import polybind_runtime`.
 
 It makes the shared libraries findable on Windows, which has no rpath: the bundled ones, and the ones of the Python
-packages the wheel depends on at run time (importing such a package registers its DLL directory). Elsewhere it does
-nothing, the rpath of the module does that. Do not edit: it is written again by every build.
+packages the wheel depends on at run time, found on sys.path without importing the package. Elsewhere it does nothing,
+the rpath of the module does that. Do not edit: it is written again by every build.
 """
 
 import os as _os
@@ -1152,16 +1208,27 @@ import os as _os
     file(APPEND "${_module}" "__version__ = \"${_project_version}\"\n\n")
     file(APPEND "${_module}" "# What the build resolved: dependency -> version.\nDEPS = {\n${_deps_py}}\n\n")
     file(APPEND "${_module}" "# Directories with bundled shared libraries, relative to this file.\nDLL_DIRS = (\n${_dll_py})\n\n")
+    file(APPEND "${_module}" "# Python packages the wheel needs at run time -> where their shared libraries are, relative to the package.\nRUNTIME_DLL_DIRS = {\n${_runtime_py}}\n\n")
     file(APPEND "${_module}" [=[
 _dll_handles = []
 if hasattr(_os, "add_dll_directory"):  # Windows only: the function is asked for, not the platform
+    from importlib.machinery import PathFinder as _PathFinder
+
     _here = _os.path.dirname(_os.path.abspath(__file__))
     for _relative in DLL_DIRS:
         _directory = _os.path.normpath(_os.path.join(_here, *_relative.split("/")))
         if _os.path.isdir(_directory):
             _dll_handles.append(_os.add_dll_directory(_directory))  # a handle that is dropped removes the directory
+    for _package, _relative in RUNTIME_DLL_DIRS.items():
+        # Looked up on sys.path, not imported: the package is not needed, only its library, and sys.modules cannot hide it.
+        # Not installed (a build tree finds the library through its runpath) registers nothing.
+        _spec = _PathFinder.find_spec(_package)
+        for _root in (_spec.submodule_search_locations or ()) if _spec else ():
+            _directory = _os.path.normpath(_os.path.join(_root, *_relative.split("/")))
+            if _os.path.isdir(_directory):
+                _dll_handles.append(_os.add_dll_directory(_directory))
+                break
 ]=])
-    file(APPEND "${_module}" "${_imports}")
     install(FILES "${_module}" DESTINATION "${_root}")
 
     # bundle.json: `polybind bundle` reads it from the wheel or from the installed package.

@@ -41,7 +41,14 @@ else:
 
 
 def make_wheel(
-    dest: Path, name: str, version: str, *, cli: bool = True, reported: str | None = None, script: str | None = None
+    dest: Path,
+    name: str,
+    version: str,
+    *,
+    cli: bool = True,
+    reported: str | None = None,
+    script: str | None = None,
+    library: str | None = None,
 ) -> Path:
     """A pure Python wheel with a CMake package inside, like liburlparser or httpp ship.
 
@@ -50,10 +57,18 @@ def make_wheel(
     dist = f"{name}-{version}.dist-info"
     files = {
         f"{name}/__init__.py": "from pathlib import Path\n\n\ndef get_cmake_dir():\n    return str(Path(__file__).parent / 'cmake')\n",
-        f"{name}/cmake/{name}Config.cmake": f"if(NOT TARGET {name}::{name})\n    add_library({name}::{name} INTERFACE IMPORTED)\nendif()\n",
+        f"{name}/cmake/{name}Config.cmake": (
+            f"if(NOT TARGET {name}::{name})\n    add_library({name}::{name} INTERFACE IMPORTED)\nendif()\n"
+            if library is None
+            else f"if(NOT TARGET {name}::{name})\n    add_library({name}::{name} SHARED IMPORTED)\n"
+            f'    get_filename_component(_prefix "${{CMAKE_CURRENT_LIST_DIR}}/.." ABSOLUTE)\n'
+            f'    set_target_properties({name}::{name} PROPERTIES IMPORTED_LOCATION "${{_prefix}}/sdk/lib/{library}")\nendif()\n'
+        ),
         f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
         f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: polybind-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
     }
+    if library is not None:
+        files[f"{name}/sdk/lib/{library}"] = "not really a library\n"
     if cli:
         files[f"{name}/__main__.py"] = MAIN.replace('"@VERSION@"', repr(reported or version))
     if script:

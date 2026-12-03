@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-03
+
+### Fixed
+
+- **`polybind_runtime/__init__.py` registers the DLL directory of a `runtime = true` dependency's Python package without importing the package.** It imported the package to let that package register its own DLLs. A project that must also work with the package blocked (`sys.modules["libstb"] = None` in a test, which is what proves that novasvg needs libstb's library and not its Python module) then could not find `stb.dll` on Windows: `ImportError: DLL load failed while importing novasvg_py`. The build now records where the library sits inside the package (`RUNTIME_DLL_DIRS`, e.g. `libstb` to `sdk/lib`, from the imported target's location), and on Windows the module finds the package on `sys.path` with `importlib.machinery.PathFinder`, which a `sys.modules` entry cannot hide, and calls `os.add_dll_directory()` for that directory. A package that is not installed registers nothing; nothing is imported on any platform.
+
 ## [0.7.2] - 2026-12-03
 
 ### Fixed
