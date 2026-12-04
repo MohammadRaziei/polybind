@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
 ### Added
 
 - **`polybind version` works on a hatch project whose version is a `__version__` in a Python module.** The source of the version can now be `__version__ = "X.Y.Z"` at the top level of a `.py` file (`VERSION` and any case are accepted, as in hatch's default pattern), besides a header and the static `version` of `pyproject.toml`. With no settings, `polybind version` follows `[tool.hatch.version] path` of `pyproject.toml` when the version is dynamic (a static `[project] version` still wins, and a header under `include/` still comes first); `--file pkg/__about__.py` or `[version] file` names the module directly. Show, `major|minor|patch [VALUE]`, `set`, `tag create`, `sync` and `check` all work on it, only the number is rewritten (quotes, annotation, comment and line endings stay), `pyproject.toml` is not touched, and `tag create` commits the module. The dynamic version of 4.1 accepts it too, so `[tool.hatch.version] source = "polybind"` can read and write a `.py` file. Only `X.Y.Z` is accepted (a `1.2.3.dev1` is an error) and exactly one top-level assignment (several is an error). Measured on pip-size: `polybind version`, `minor +` and `set` give the right results on its unchanged tree, and a real hatchling build reports the version of the module. Spec 4.
