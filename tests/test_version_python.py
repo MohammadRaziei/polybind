@@ -11,7 +11,13 @@ from pathlib import Path
 import pytest
 
 from polybind.cli import main as cli_main
-from polybind.version import PyprojectSource, PythonSource, VersionError, detect_source, project_source
+from polybind.version import (
+    PyprojectSource,
+    PythonSource,
+    VersionError,
+    detect_source,
+    project_source,
+)
 from tests.test_metadata import entry_points_dir, in_project, needs_hatchling, wheel_metadata
 
 ABOUT = '__version__ = "0.6.0"\n'
