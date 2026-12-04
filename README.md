@@ -389,8 +389,10 @@ polybind deps requirements --kind build|runtime|extra:<group> [--with-pyproject]
 polybind deps install [--all]     # build + runtime requirements of pyproject.toml and [deps] into the environment
 ```
 
-The version lives in a header with `#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>` or in the
-static `version` of `pyproject.toml`; it is detected, or set explicitly.
+The version lives in a header with `#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>`, in a Python module with
+`__version__ = "X.Y.Z"`, or in the static `version` of `pyproject.toml`; it is detected, or set explicitly. A hatch
+project with `dynamic = ["version"]` and `[tool.hatch.version] path = "pkg/__about__.py"` is detected as it is: `polybind version minor +` edits
+that file (and only the number in it), `polybind version tag create minor` commits it and tags.
 
 Files that cannot read it (`Cargo.toml`, `build.zig.zon`, a README snippet) are listed as `[[version.sync]]`: a `file`
 and a `regex` with the named group `(?P<version>...)`, nothing else. Every command that writes the version writes

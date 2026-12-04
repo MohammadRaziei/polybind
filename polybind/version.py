@@ -5,7 +5,8 @@ Version and git-tag manager, generalised from httpp's ``version.py``.
 
 One source of truth per project, either
 
-* a C/C++ header with ``#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>``, or
+* a C/C++ header with ``#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>``,
+* a Python module with ``__version__ = "X.Y.Z"`` (what hatch reads through ``[tool.hatch.version] path``), or
 * the static ``version = "X.Y.Z"`` of ``[project]`` in ``pyproject.toml``.
 
 Settings (``--file``, ``--prefix``, ``--tag-format``) can live in ``polybind.toml`` or
@@ -48,7 +49,7 @@ from polybind.errors import PolybindError
 if TYPE_CHECKING:
     from polybind.config import Config
 
-    Source = "HeaderSource | PyprojectSource"
+    Source = "HeaderSource | PythonSource | PyprojectSource"
 
 PARTS = ("major", "minor", "patch")
 DEFAULT_TAG_FORMAT = "v%s"
@@ -159,6 +160,39 @@ class HeaderSource:
         self.path.write_text(text, encoding="utf-8")
 
 
+class PythonSource:
+    """``__version__ = "X.Y.Z"`` at the top level of a Python module, the file of ``[tool.hatch.version] path``.
+
+    The names are the ones hatch looks for by default (``__version__`` and ``VERSION``, in any case). The value must
+    be ``X.Y.Z``; quotes, an annotation, a trailing comment and line endings stay as they are.
+    """
+
+    _LINE = re.compile(
+        r"""^((?:__version__|VERSION)(?:[ \t]*:[^=\n]+)?[ \t]*=[ \t]*)(["'])(\d+\.\d+\.\d+)(["'])""",
+        re.MULTILINE | re.IGNORECASE,
+    )
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def _match(self, text: str) -> re.Match[str]:
+        found = list(self._LINE.finditer(text))
+        if not found:
+            raise VersionError(f"{self.path}: no top-level '__version__ = \"X.Y.Z\"' found")
+        if len(found) > 1:
+            raise VersionError(f"{self.path}: several top-level '__version__' assignments; keep one")
+        return found[0]
+
+    def read(self) -> Version:
+        return Version.parse(self._match(self.path.read_text(encoding="utf-8")).group(3))
+
+    def write(self, version: Version) -> None:
+        data = self.path.read_bytes().decode("utf-8")  # bytes, so line endings survive
+        m = self._match(data)
+        start, end = m.span(3)
+        self.path.write_bytes((data[:start] + str(version) + data[end:]).encode("utf-8"))
+
+
 class PyprojectSource:
     """The static ``version = "X.Y.Z"`` line of the ``[project]`` table."""
 
@@ -179,6 +213,13 @@ class PyprojectSource:
             f"{self.path}: no static 'version = \"X.Y.Z\"' in [project] "
             "(is it dynamic? then use --file with the header that defines it)"
         )
+
+    def has_static_version(self) -> bool:
+        try:
+            self._locate(self.path.read_text(encoding="utf-8").splitlines())
+        except VersionError:
+            return False
+        return True
 
     def read(self) -> Version:
         lines = self.path.read_text(encoding="utf-8").splitlines()
@@ -301,14 +342,34 @@ def _header_candidates(root: Path) -> list[Path]:
     return sorted(set(found))
 
 
+_HATCH_PATH = re.compile(r"""^\s*path\s*=\s*(["'])([^"']+)\1""")
+
+
+def _hatch_version_path(pyproject: Path) -> Path | None:
+    """The ``path`` of ``[tool.hatch.version]``, found line by line so that no TOML reader is needed."""
+    table = ""
+    for line in pyproject.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            table = stripped.split("#")[0].strip()
+        elif table == "[tool.hatch.version]":
+            m = _HATCH_PATH.match(line)
+            if m:
+                return pyproject.parent / m.group(2)
+    return None
+
+
 def detect_source(root: Path, file: Path | None = None, prefix: str | None = None) -> Source:
-    """Pick the version source: ``--file``, else a header under include/, else pyproject."""
+    """Pick the version source: ``--file``, else a header under include/, else pyproject (its static version, or
+    the file of ``[tool.hatch.version] path`` when the version is dynamic)."""
     if file is not None:
         path = file if file.is_absolute() else root / file
         if not path.is_file():
             raise VersionError(f"file not found: {path}")
         if path.suffix == ".toml":
             return PyprojectSource(path)
+        if path.suffix == ".py":
+            return PythonSource(path)
         if prefix is None:
             m = _DEFINE_ANY.search(path.read_text(encoding="utf-8", errors="ignore"))
             if not m:
@@ -325,11 +386,17 @@ def detect_source(root: Path, file: Path | None = None, prefix: str | None = Non
 
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
-        return PyprojectSource(pyproject)
+        static = PyprojectSource(pyproject)
+        hatch = _hatch_version_path(pyproject)
+        if hatch is not None and not static.has_static_version():
+            if not hatch.is_file():
+                raise VersionError(f"file not found: {hatch} ([tool.hatch.version] path)")
+            return PythonSource(hatch)
+        return static
     raise VersionError(f"no version source found in {root}; use --file")
 
 
-def project_source(root: Path) -> HeaderSource:
+def project_source(root: Path) -> HeaderSource | PythonSource:
     """The version source for a build backend that asks for a *dynamic* version (``[project].dynamic = ["version"]``).
 
     The settings (``[version]``) are the same as for the command line. ``pyproject.toml`` cannot be the source here: a
@@ -341,7 +408,8 @@ def project_source(root: Path) -> HeaderSource:
     if isinstance(source, PyprojectSource):
         raise VersionError(
             "the version is dynamic, so it cannot come from a pyproject.toml; "
-            "put it in a header (#define <PREFIX>VERSION_MAJOR/MINOR/PATCH) and set version.file if it is not found"
+            "put it in a header (#define <PREFIX>VERSION_MAJOR/MINOR/PATCH) or a Python module "
+            "(__version__ = \"X.Y.Z\") and set version.file if it is not found"
         )
     return source
 
@@ -539,7 +607,7 @@ def _add_common(parser: argparse.ArgumentParser, *, sub: bool) -> None:
     )
     parser.add_argument(
         "--file", type=Path, default=default(None),
-        help="version source: a header with VERSION_MAJOR/MINOR/PATCH defines, or pyproject.toml",
+        help="version source: a header with VERSION_MAJOR/MINOR/PATCH defines, a .py module with __version__, or pyproject.toml",
     )
     parser.add_argument(
         "--prefix", default=default(None),

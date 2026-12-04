@@ -70,11 +70,14 @@ sdist: `pyproject.toml` is always in an sdist; `polybind.toml` and `polybind.loc
 Source of truth, one of:
 
 - a header with `#define <PREFIX>VERSION_MAJOR`, `..._MINOR`, `..._PATCH` (`(N)` accepted), or
+- a Python module with a top-level `__version__ = "X.Y.Z"` (also `VERSION`, any case; quotes, an annotation and a trailing comment stay), the file hatch reads with `[tool.hatch.version] path`, or
 - the static `version = "X.Y.Z"` of `[project]` in a `pyproject.toml`.
 
 Keys: `file`, `prefix` (text before `VERSION_MAJOR`; default detected), `tag-format` (default `v%s`).
 
-Detection without settings: one header under `include/` or the root that defines the macros; several is an error; else a static `pyproject.toml` version.
+Detection without settings: one header under `include/` or the root that defines the macros; several is an error; else the `pyproject.toml`: its static `version`, or, when the version is dynamic, the `path` of `[tool.hatch.version]` (a `.py` file that must exist). A static version wins over a hatch path. `--file x.py` (or `version.file`) names a Python module directly. The hatch path is found line by line, so no TOML reader is needed.
+
+The Python source accepts only `X.Y.Z` (a `1.2.3.dev1` is an error: polybind writes three numbers), exactly one top-level assignment (several is an error), and writes only the number, line endings included. The `pyproject.toml` is not changed. `prefix` has no meaning for it.
 
 Commands: `polybind version [major|minor|patch [VALUE]]`, `tag`, `tag set`, `tag create [major|minor|patch|X.Y.Z]`, `check`. `VALUE` is a number or an offset (`+`, `-`, `+N`, `-N`, never below 0). Options: `--root`, `--file`, `--prefix`, `--tag-format`, `--dry-run`.
 
@@ -86,6 +89,8 @@ Rules: writing changes only the number, never comments or other tables; `tag cre
 
 - scikit-build-core: the provider of 7.2 returns `version` when `"version"` is in `[project].dynamic` (`[[tool.dynamic-metadata]] provider = "polybind.metadata"`).
 - hatch: `[tool.hatch.version] source = "polybind"` (entry point group `hatch`, `polybind/hatch_plugin.py`, imported only by hatch). `hatch version X.Y.Z` writes the header too.
+
+The source may also be a Python module (`version.file = "pkg/__about__.py"`), so a hatch project that keeps `__version__` in a file works with `polybind version` as it is, with hatch's own `path` source left in place and nothing to change in `pyproject.toml`; with `source = "polybind"` hatch reads and writes that same file.
 
 Measured: real isolated builds with pypa/build (pip installs polybind from a local wheel) with both backends give `demo-1.2.3`, for a header with `1.2.3`; hatch's own build and `set_version` are covered by `tests/test_metadata.py`. Linux only.
 

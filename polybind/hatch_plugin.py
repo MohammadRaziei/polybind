@@ -1,4 +1,4 @@
-"""A hatch version source: ``[tool.hatch.version] source = "polybind"`` reads the version from the project's header.
+"""A hatch version source: ``[tool.hatch.version] source = "polybind"`` reads the version from the project's header (or from a ``__version__`` in a Python module).
 
 Imported only by hatch (entry point group ``hatch``), so polybind itself does not depend on hatchling.
 """
