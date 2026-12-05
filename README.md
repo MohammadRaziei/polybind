@@ -390,9 +390,15 @@ polybind deps install [--all]     # build + runtime requirements of pyproject.to
 ```
 
 The version lives in a header with `#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>`, in a Python module with
-`__version__ = "X.Y.Z"`, or in the static `version` of `pyproject.toml`; it is detected, or set explicitly. A hatch
-project with `dynamic = ["version"]` and `[tool.hatch.version] path = "pkg/__about__.py"` is detected as it is: `polybind version minor +` edits
-that file (and only the number in it), `polybind version tag create minor` commits it and tags.
+`__version__ = "X.Y.Z"`, in the `version` of `[package]` in `Cargo.toml`, in a file with nothing but `X.Y.Z`, or in the
+static `version` of `pyproject.toml` (`[project]` or `[tool.poetry]`); it is detected, or set explicitly.
+
+With `dynamic = ["version"]`, polybind asks the build backend where the version is and edits that file (and only the
+number in it): hatch (`[tool.hatch.version] path`), maturin (`Cargo.toml`, or `[tool.maturin] manifest-path`),
+setuptools (`[tool.setuptools.dynamic] version = {attr = ...}` or `{file = ...}`), flit (the module), pdm
+(`[tool.pdm.version] path`) and scikit-build-core (`[tool.scikit-build.metadata.version] input`). `polybind version tag
+create minor` commits that file and tags. A version made from git tags (setuptools-scm, hatch-vcs) has no file; the
+error says so.
 
 Files that cannot read it (`Cargo.toml`, `build.zig.zon`, a README snippet) are listed as `[[version.sync]]`: a `file`
 and a `regex` with the named group `(?P<version>...)`, nothing else. Every command that writes the version writes

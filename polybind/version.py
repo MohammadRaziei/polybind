@@ -7,7 +7,14 @@ One source of truth per project, either
 
 * a C/C++ header with ``#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>``,
 * a Python module with ``__version__ = "X.Y.Z"`` (what hatch reads through ``[tool.hatch.version] path``), or
-* the static ``version = "X.Y.Z"`` of ``[project]`` in ``pyproject.toml``.
+* the static ``version = "X.Y.Z"`` of ``[project]`` in ``pyproject.toml``, or
+* the ``version = "X.Y.Z"`` of ``[package]`` in ``Cargo.toml`` (``version.workspace = true`` follows
+  ``[workspace.package]``), or a file with nothing but ``X.Y.Z``.
+
+When ``[project]`` says ``dynamic = ["version"]``, the build backend's own setting says where the version is, and
+polybind follows it: hatch (``[tool.hatch.version] path``), maturin (``Cargo.toml``), setuptools
+(``[tool.setuptools.dynamic] version`` with ``attr`` or ``file``), flit (the module), pdm
+(``[tool.pdm.version] path``) and scikit-build-core (``[tool.scikit-build.metadata.version] input``).
 
 Settings (``--file``, ``--prefix``, ``--tag-format``) can live in ``polybind.toml`` or
 ``[tool.polybind.version]`` of pyproject.toml; see :mod:`polybind.config`.
@@ -49,7 +56,7 @@ from polybind.errors import PolybindError
 if TYPE_CHECKING:
     from polybind.config import Config
 
-    Source = "HeaderSource | PythonSource | PyprojectSource"
+    Source = "HeaderSource | PythonSource | PyprojectSource | CargoSource | PoetrySource | PlainFileSource"
 
 PARTS = ("major", "minor", "patch")
 DEFAULT_TAG_FORMAT = "v%s"
@@ -197,22 +204,28 @@ class PyprojectSource:
     """The static ``version = "X.Y.Z"`` line of the ``[project]`` table."""
 
     _LINE = re.compile(r"""^(\s*version\s*=\s*)(["'])([^"']*)(["'])(.*)$""")
+    _TABLES: tuple[str, ...] = ("[project]",)
 
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def _locate(self, lines: list[str]) -> int:
-        table = ""
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith("["):
-                table = stripped.split("#")[0].strip()
-            elif table == "[project]" and self._LINE.match(line):
-                return i
-        raise VersionError(
+    def _missing(self) -> VersionError:
+        return VersionError(
             f"{self.path}: no static 'version = \"X.Y.Z\"' in [project] "
             "(is it dynamic? then use --file with the header that defines it)"
         )
+
+    def _locate(self, lines: list[str]) -> int:
+        # The tables are tried in order, so a version of the first one wins over the later ones.
+        for wanted in self._TABLES:
+            table = ""
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+                if stripped.startswith("["):
+                    table = stripped.split("#")[0].strip()
+                elif table == wanted and self._LINE.match(line):
+                    return i
+        raise self._missing()
 
     def has_static_version(self) -> bool:
         try:
@@ -237,6 +250,54 @@ class PyprojectSource:
         lines[i] = f"{m.group(1)}{m.group(2)}{version}{m.group(4)}{m.group(5)}{ending}"
         self.path.write_text("".join(lines), encoding="utf-8")
 
+
+
+class CargoSource(PyprojectSource):
+    """The ``version = "X.Y.Z"`` line of ``[package]`` in ``Cargo.toml``.
+
+    This is where maturin takes the version of a Python project that says ``dynamic = ["version"]``. A crate that
+    inherits it (``version.workspace = true``) has no line of its own in ``[package]``, so the one of
+    ``[workspace.package]`` is used.
+    """
+
+    _TABLES = ("[package]", "[workspace.package]")
+
+    def _missing(self) -> VersionError:
+        return VersionError(
+            f"{self.path}: no static 'version = \"X.Y.Z\"' in [package] or [workspace.package]"
+        )
+
+
+class PoetrySource(PyprojectSource):
+    """The ``version = "X.Y.Z"`` line of ``[tool.poetry]`` (poetry before 2.0, or without a ``[project]`` table)."""
+
+    _TABLES = ("[tool.poetry]",)
+
+    def _missing(self) -> VersionError:
+        return VersionError(f"{self.path}: no static 'version = \"X.Y.Z\"' in [tool.poetry]")
+
+
+class PlainFileSource:
+    """A file that holds nothing but ``X.Y.Z`` (``VERSION``, ``version.txt``): setuptools reads it through ``file =``."""
+
+    TEXT = re.compile(r"^(\s*v?)(\d+\.\d+\.\d+)(\s*)$")
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def _match(self, text: str) -> re.Match[str]:
+        m = self.TEXT.match(text)
+        if m is None:
+            raise VersionError(f"{self.path}: expected nothing but 'X.Y.Z' in the file")
+        return m
+
+    def read(self) -> Version:
+        return Version.parse(self._match(self.path.read_text(encoding="utf-8")).group(2))
+
+    def write(self, version: Version) -> None:
+        data = self.path.read_bytes().decode("utf-8")  # bytes, so line endings survive
+        start, end = self._match(data).span(2)
+        self.path.write_bytes((data[:start] + str(version) + data[end:]).encode("utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -342,36 +403,182 @@ def _header_candidates(root: Path) -> list[Path]:
     return sorted(set(found))
 
 
-_HATCH_PATH = re.compile(r"""^\s*path\s*=\s*(["'])([^"']+)\1""")
+# ---------------------------------------------------------------------------
+# A dynamic version: ask the build backend where it reads the version from
+# ---------------------------------------------------------------------------
 
 
-def _hatch_version_path(pyproject: Path) -> Path | None:
-    """The ``path`` of ``[tool.hatch.version]``, found line by line so that no TOML reader is needed."""
-    table = ""
+def _table_lines(pyproject: Path, table: str) -> list[str]:
+    """The lines of ``[table]``, found line by line so that no TOML reader is needed."""
+    found: list[str] = []
+    inside = False
     for line in pyproject.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if stripped.startswith("["):
-            table = stripped.split("#")[0].strip()
-        elif table == "[tool.hatch.version]":
-            m = _HATCH_PATH.match(line)
-            if m:
-                return pyproject.parent / m.group(2)
+            inside = stripped.split("#")[0].strip() == f"[{table}]"
+        elif inside:
+            found.append(line)
+    return found
+
+
+def _has_table(pyproject: Path, prefix: str) -> bool:
+    """Whether ``[prefix]`` or one of its sub-tables is there."""
+    for line in pyproject.read_text(encoding="utf-8").splitlines():
+        head = line.strip().split("#")[0].strip()
+        if head == f"[{prefix}]" or head.startswith(f"[{prefix}."):
+            return True
+    return False
+
+
+def _toml_string(pyproject: Path, table: str, key: str) -> str | None:
+    """The string value of ``key`` in ``[table]``."""
+    pattern = re.compile(rf"""^\s*{re.escape(key)}\s*=\s*(["'])([^"']+)\1""")
+    for line in _table_lines(pyproject, table):
+        m = pattern.match(line)
+        if m:
+            return m.group(2)
     return None
+
+
+def _module_file(root: Path, module: str) -> Path | None:
+    """The file of a dotted module name: ``pkg/__init__.py`` or ``pkg.py``, in the project or under ``src/``."""
+    relative = Path(*module.split("."))
+    for base in (root, root / "src"):
+        for candidate in (base / relative / "__init__.py", base / relative.with_suffix(".py")):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _file_source(path: Path, label: str) -> Source:
+    """The source for a file a backend names (a module, a manifest, a plain file), whatever it is."""
+    if not path.is_file():
+        raise VersionError(f"file not found: {path} ({label})")
+    return detect_source(path.parent, path)
+
+
+def _module_source(root: Path, module: str, label: str) -> Source:
+    path = _module_file(root, module)
+    if path is None:
+        raise VersionError(f"no module file for '{module}' under {root} or {root / 'src'} ({label})")
+    return _file_source(path, label)
+
+
+def _backend(pyproject: Path) -> str:
+    return _toml_string(pyproject, "build-system", "build-backend") or ""
+
+
+def _from_hatch(pyproject: Path) -> Source | None:
+    """hatchling: ``[tool.hatch.version] path`` names a module with ``__version__``."""
+    name = _toml_string(pyproject, "tool.hatch.version", "path")
+    return _file_source(pyproject.parent / name, "[tool.hatch.version] path") if name else None
+
+
+def _from_maturin(pyproject: Path) -> Source | None:
+    """maturin: the ``version`` of ``Cargo.toml`` (``[tool.maturin] manifest-path`` names another manifest)."""
+    if "maturin" not in _backend(pyproject) and not _has_table(pyproject, "tool.maturin"):
+        return None
+    name = _toml_string(pyproject, "tool.maturin", "manifest-path") or "Cargo.toml"
+    return _file_source(pyproject.parent / name, "maturin manifest")
+
+
+_SETUPTOOLS_KEY = re.compile(r"""\b(attr|file)\s*=\s*(["'])([^"']+)\2""")
+
+
+def _from_setuptools(pyproject: Path) -> Source | None:
+    """setuptools: ``[tool.setuptools.dynamic] version = {attr = "pkg.__version__"}`` or ``{file = "VERSION"}``."""
+    spec = None
+    for line in _table_lines(pyproject, "tool.setuptools.dynamic"):
+        m = re.match(r"^\s*version\s*=\s*\{(.*)\}", line)
+        if m:
+            spec = m.group(1)
+            break
+    if spec is None:
+        spec = "\n".join(_table_lines(pyproject, "tool.setuptools.dynamic.version")) or None
+    found = _SETUPTOOLS_KEY.search(spec) if spec else None
+    if found is None:
+        return None
+    kind, value = found.group(1), found.group(3)
+    label = f"[tool.setuptools.dynamic] version {kind}"
+    if kind == "file":
+        return _file_source(pyproject.parent / value, label)
+    return _module_source(pyproject.parent, value.rpartition(".")[0], label)
+
+
+def _from_flit(pyproject: Path) -> Source | None:
+    """flit: ``__version__`` of the module (``[tool.flit.module] name``, else the project name)."""
+    if "flit" not in _backend(pyproject):
+        return None
+    name = _toml_string(pyproject, "tool.flit.module", "name")
+    name = name or (_toml_string(pyproject, "project", "name") or "").replace("-", "_")
+    return _module_source(pyproject.parent, name, "flit module") if name else None
+
+
+def _from_pdm(pyproject: Path) -> Source | None:
+    """pdm-backend: ``[tool.pdm.version] source = "file"`` and ``path``."""
+    if _toml_string(pyproject, "tool.pdm.version", "source") != "file":
+        return None
+    name = _toml_string(pyproject, "tool.pdm.version", "path")
+    return _file_source(pyproject.parent / name, "[tool.pdm.version] path") if name else None
+
+
+def _from_skbuild(pyproject: Path) -> Source | None:
+    """scikit-build-core: ``[tool.scikit-build.metadata.version] input`` names the file the provider reads."""
+    name = _toml_string(pyproject, "tool.scikit-build.metadata.version", "input")
+    return _file_source(pyproject.parent / name, "[tool.scikit-build.metadata.version] input") if name else None
+
+
+_LOCATORS = (_from_hatch, _from_maturin, _from_setuptools, _from_flit, _from_pdm, _from_skbuild)
+
+
+def _uses_git_tags(pyproject: Path) -> bool:
+    """setuptools-scm, hatch-vcs, pdm's scm source: the version is made from a git tag, no file holds it."""
+    text = pyproject.read_text(encoding="utf-8")
+    return (
+        any(name in text for name in ("setuptools_scm", "setuptools-scm", "hatch-vcs", "hatch_vcs", "versioningit"))
+        or _toml_string(pyproject, "tool.hatch.version", "source") == "vcs"
+        or _toml_string(pyproject, "tool.pdm.version", "source") == "scm"
+    )
+
+
+def _pyproject_source(pyproject: Path) -> Source:
+    static = PyprojectSource(pyproject)
+    if static.has_static_version():
+        return static
+    poetry = PoetrySource(pyproject)
+    if poetry.has_static_version():
+        return poetry
+    for locate in _LOCATORS:
+        found = locate(pyproject)
+        if found is not None:
+            return found
+    if _uses_git_tags(pyproject):
+        raise VersionError(
+            f"{pyproject}: the version is made from a git tag (setuptools-scm, hatch-vcs, ...), "
+            "so no file holds it; tag a release instead, or use --file with a file that holds it"
+        )
+    return static  # reading it raises the error that explains what is missing
 
 
 def detect_source(root: Path, file: Path | None = None, prefix: str | None = None) -> Source:
     """Pick the version source: ``--file``, else a header under include/, else pyproject (its static version, or
-    the file of ``[tool.hatch.version] path`` when the version is dynamic)."""
+    the file its build backend names when the version is dynamic: hatch, maturin, setuptools, flit, pdm,
+    scikit-build-core), else a bare ``Cargo.toml``."""
     if file is not None:
         path = file if file.is_absolute() else root / file
         if not path.is_file():
             raise VersionError(f"file not found: {path}")
+        if path.name.lower() == "cargo.toml":
+            return CargoSource(path)
         if path.suffix == ".toml":
             return PyprojectSource(path)
         if path.suffix == ".py":
             return PythonSource(path)
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if path.suffix not in _HEADER_SUFFIXES and PlainFileSource.TEXT.match(text):
+            return PlainFileSource(path)
         if prefix is None:
-            m = _DEFINE_ANY.search(path.read_text(encoding="utf-8", errors="ignore"))
+            m = _DEFINE_ANY.search(text)
             if not m:
                 raise VersionError(f"{path}: no '#define ...VERSION_MAJOR <N>' found")
             prefix = m.group(1)
@@ -386,30 +593,27 @@ def detect_source(root: Path, file: Path | None = None, prefix: str | None = Non
 
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
-        static = PyprojectSource(pyproject)
-        hatch = _hatch_version_path(pyproject)
-        if hatch is not None and not static.has_static_version():
-            if not hatch.is_file():
-                raise VersionError(f"file not found: {hatch} ([tool.hatch.version] path)")
-            return PythonSource(hatch)
-        return static
+        return _pyproject_source(pyproject)
+    cargo = root / "Cargo.toml"
+    if cargo.is_file():
+        return CargoSource(cargo)
     raise VersionError(f"no version source found in {root}; use --file")
 
 
-def project_source(root: Path) -> HeaderSource | PythonSource:
+def project_source(root: Path) -> Source:
     """The version source for a build backend that asks for a *dynamic* version (``[project].dynamic = ["version"]``).
 
     The settings (``[version]``) are the same as for the command line. ``pyproject.toml`` cannot be the source here: a
-    dynamic version is by definition not written in it.
+    dynamic version is by definition not written in it (a ``Cargo.toml`` can).
     """
     config = load_config(root)
     name = config.get("version", "file")
     source = detect_source(root, Path(name) if name else None, config.get("version", "prefix"))
-    if isinstance(source, PyprojectSource):
+    if type(source) is PyprojectSource:
         raise VersionError(
             "the version is dynamic, so it cannot come from a pyproject.toml; "
             "put it in a header (#define <PREFIX>VERSION_MAJOR/MINOR/PATCH) or a Python module "
-            "(__version__ = \"X.Y.Z\") and set version.file if it is not found"
+            "(__version__ = \"X.Y.Z\") or a Cargo.toml and set version.file if it is not found"
         )
     return source
 
@@ -607,7 +811,7 @@ def _add_common(parser: argparse.ArgumentParser, *, sub: bool) -> None:
     )
     parser.add_argument(
         "--file", type=Path, default=default(None),
-        help="version source: a header with VERSION_MAJOR/MINOR/PATCH defines, a .py module with __version__, or pyproject.toml",
+        help="version source: a header with VERSION_MAJOR/MINOR/PATCH defines, a .py module with __version__, pyproject.toml, Cargo.toml or a file with nothing but X.Y.Z",
     )
     parser.add_argument(
         "--prefix", default=default(None),
