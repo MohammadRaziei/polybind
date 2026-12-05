@@ -71,11 +71,13 @@ Source of truth, one of:
 
 - a header with `#define <PREFIX>VERSION_MAJOR`, `..._MINOR`, `..._PATCH` (`(N)` accepted), or
 - a Python module with a top-level `__version__ = "X.Y.Z"` (also `VERSION`, any case; quotes, an annotation and a trailing comment stay), the file hatch reads with `[tool.hatch.version] path`, or
-- the static `version = "X.Y.Z"` of `[project]` in a `pyproject.toml`.
+- the `version = "X.Y.Z"` of `[package]` in a `Cargo.toml` (`version.workspace = true` follows `[workspace.package]`), or
+- a file that holds nothing but `X.Y.Z` (`VERSION`, `version.txt`; a leading `v` and the line ending stay), or
+- the static `version = "X.Y.Z"` of `[project]` (or of `[tool.poetry]`) in a `pyproject.toml`.
 
 Keys: `file`, `prefix` (text before `VERSION_MAJOR`; default detected), `tag-format` (default `v%s`).
 
-Detection without settings: one header under `include/` or the root that defines the macros; several is an error; else the `pyproject.toml`: its static `version`, or, when the version is dynamic, the `path` of `[tool.hatch.version]` (a `.py` file that must exist). A static version wins over a hatch path. `--file x.py` (or `version.file`) names a Python module directly. The hatch path is found line by line, so no TOML reader is needed.
+Detection without settings: one header under `include/` or the root that defines the macros; several is an error; else the `pyproject.toml`: its static `version` (`[project]`, then `[tool.poetry]`), or, when the version is dynamic, the file that the build backend names. The backends are tried in this order and the first one that names a file wins: hatch (`[tool.hatch.version] path`), maturin (`Cargo.toml` next to `pyproject.toml`, or `[tool.maturin] manifest-path`; recognised by `build-backend` or a `[tool.maturin]` table), setuptools (`[tool.setuptools.dynamic] version` with `attr = "pkg.__version__"`, resolved to `pkg/__init__.py` or `pkg.py` in the project or under `src/`, or with `file = "VERSION"`), flit (the module of `[tool.flit.module] name`, else the project name with `-` as `_`), pdm-backend (`[tool.pdm.version] source = "file"` and `path`) and scikit-build-core (`[tool.scikit-build.metadata.version] input`). The named file must exist, and its kind decides the source (`.py`, `Cargo.toml`, a plain version file). A static version wins over all of them. A version made from git tags (setuptools-scm, hatch-vcs, pdm's scm source, versioningit) has no file: the error says so. With no `pyproject.toml`, a `Cargo.toml` is the source. `--file x.py` (or `version.file`) names a source directly, whatever the kind. Everything is found line by line, so no TOML reader is needed. Not read: a backend that has to be run to know the version (pdm's `source = "call"`, a custom regex of hatch); asking the backend through PEP 517 is the open idea for that.
 
 The Python source accepts only `X.Y.Z` (a `1.2.3.dev1` is an error: polybind writes three numbers), exactly one top-level assignment (several is an error), and writes only the number, line endings included. The `pyproject.toml` is not changed. `prefix` has no meaning for it.
 

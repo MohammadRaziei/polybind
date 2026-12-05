@@ -21,6 +21,7 @@ Repo: `github.com/mohammadraziei/polybind` (cloned in chat, **nothing was pushed
 | the command line: one root parser, `-h` everywhere, exit codes, `PolybindError` | `polybind/cli.py`, `errors.py`, `__main__.py` | `tests/test_cli.py` (`TestCommandLine`) |
 | `polybind version ...` (version in a header or pyproject, git tags, `check`) | `polybind/version.py` | `tests/test_version.py` |
 | `polybind version` with a Python module as the source (`__version__`, hatch's `path`) | `polybind/version.py` (`PythonSource`) | `tests/test_version_python.py` |
+| `polybind version` follows the build backend of a dynamic version (hatch, maturin, setuptools, flit, pdm, scikit-build-core, poetry) to a `Cargo.toml`, a module or a plain version file; spec 4 | `polybind/version.py` (`_LOCATORS`, `CargoSource`, `PoetrySource`, `PlainFileSource`) | `tests/test_version_cargo.py`, `tests/test_version_dynamic.py` |
 | `[[version.sync]]`: files that repeat the version (a `file` and a `regex`; spec 4.2), `polybind version sync` | `polybind/version.py`, `config.py` | `tests/test_version_sync.py` |
 | settings: `polybind.toml` + `[tool.polybind]`, `schema = 1`, dashes in keys, unknown-key hints | `polybind/config.py` | `tests/test_config.py` |
 | `[deps.<name>]`, `[optional-deps.<group>.<name>]`: model, defaults, validation, requirements, `deps validate|list|requirements|export|record|install` | `polybind/deps.py` | `tests/test_deps.py` |
