@@ -6,6 +6,10 @@ the settings files).
 
 ## [Unreleased]
 
+### Added
+
+- **`polybind_install_dep(<name> SDK [DESTINATION <dir>])`: a project's own installation holds what it needs of a dependency that came from a Python package.** For the providers `python`, `uv` and `pip` it installs, below `DESTINATION` (default: the install prefix), the shared library (`lib/`, a DLL in `bin/`), the headers (`include/`) and a CMake package that polybind writes (`lib/cmake/<name>/<name>Config.cmake` and its version file), in the usual layout, so `cmake --install` of a C++ project leaves the project and its dependency side by side (relocatable) and `find_package(<name>)` from that prefix works, instead of leaving binaries that point into the site-packages of the build. The package is written from the resolved targets (library, include directory, interface compile and link options), not copied: the one in a wheel is relative to the root of the wheel and does not work from another place. Nothing is installed for `fetch` (the dependency's own `install()` rules join the project's) and `system` (it stays where it is installed). `SDK` is not part of the default pair of keywords (`RUNTIME` and `LICENSE`).
+
 ## [0.8.1] - 2026-12-05
 
 ### Added

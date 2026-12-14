@@ -5,16 +5,19 @@ Real CMake installs into a prefix; the module that polybind writes into the whee
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import zipfile
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-from test_resolver import CMAKE, GIT, Project, make_wheel, run_cmake
+from test_resolver import CMAKE, GIT, Project, fetch_toml, make_repo, make_wheel, run_cmake
 
 from polybind.cli import main as cli_main
 
@@ -288,3 +291,139 @@ def test_runtime_dependencies_are_left_alone_where_the_rpath_does_the_work(
     installed_fakelib(tmp_path / "site", monkeypatch)
     _, added = load_runtime(init, monkeypatch)
     assert added == [] and "fakelib" not in sys.modules
+
+
+# --- SDK: what a C++ installation needs of a dependency from a Python package ---------------------------------------
+
+NO_CLI_CMAKE_DIR = 'python.commands.cmake-dir = ["<PYTHON>", "-c", "print(__import__(\'fakelib\').get_cmake_dir())"]\n'
+COMPILE_OPTIONS = "$<$<CXX_COMPILER_ID:MSVC>:/wd4251;/wd4275>"
+
+
+def make_sdk_wheel(dest: Path) -> Path:
+    """A wheel like the one of libstb: <package>/sdk/{lib/libfakelib.so, include/fakelib.h, lib/cmake/fakelib/fakelibConfig.cmake}.
+
+    As in a real one, its CMake package is relative to the root of the wheel (site-packages), not to itself: the files are
+    "<root>/fakelib/sdk/...", so the package works where it is and nowhere else. The package also has Python files."""
+    files = {
+        "fakelib/__init__.py": "from pathlib import Path\n\n\ndef get_cmake_dir():\n    return str(Path(__file__).parent / 'sdk' / 'lib' / 'cmake' / 'fakelib')\n",
+        "fakelib/sdk/include/fakelib.h": "#pragma once\n",
+        f"fakelib/sdk/lib/{LIBRARY}": "not really a library\n",
+        "fakelib/sdk/lib/cmake/fakelib/fakelibConfig.cmake": (
+            "set(fakelib_VERSION 2.2.0)\n"
+            'get_filename_component(_root "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)\n'
+            "if(NOT TARGET fakelib::fakelib)\n"
+            "    add_library(fakelib::fakelib SHARED IMPORTED)\n"
+            f'    set_target_properties(fakelib::fakelib PROPERTIES IMPORTED_LOCATION "${{_root}}/fakelib/sdk/lib/{LIBRARY}"\n'
+            '        INTERFACE_INCLUDE_DIRECTORIES "${_root}/fakelib/sdk/include"\n'
+            f'        INTERFACE_COMPILE_OPTIONS "{COMPILE_OPTIONS.replace("$", chr(92) + "$")}")\n'
+            "endif()\n"
+        ),
+        "fakelib-2.2.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: fakelib\nVersion: 2.2.0\n",
+        "fakelib-2.2.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: polybind-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = ""
+    for path, text in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
+        record += f"{path},sha256={digest},{len(text.encode())}\n"
+    files["fakelib-2.2.0.dist-info/RECORD"] = record + "fakelib-2.2.0.dist-info/RECORD,,\n"
+    dest.mkdir(parents=True, exist_ok=True)
+    wheel = dest / "fakelib-2.2.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for path, text in files.items():
+            archive.writestr(zipfile.ZipInfo(path, date_time=(2020, 1, 1, 0, 0, 0)), text)
+    return wheel
+
+
+def sdk_project(project: Project, body: str) -> Path:
+    make_sdk_wheel(project.wheels)
+    project.write(SETTINGS + NO_CLI_CMAKE_DIR, body)
+    project.configure("-DPOLYBIND_DEPS_PROVIDER=python")
+    prefix = project.root / "prefix"
+    run_cmake("--install", str(project.build), "--prefix", str(prefix))
+    return prefix
+
+
+def consume(tmp_path: Path, prefix: Path, find: str = "find_package(fakelib 2.2 REQUIRED)") -> str:
+    """Configure a project that finds fakelib from `prefix` and prints what the imported target says."""
+    consumer = tmp_path / f"consumer-{abs(hash((str(prefix), find)))}"
+    consumer.mkdir()
+    (consumer / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.21)\nproject(c LANGUAGES NONE)\n"
+        f"{find}\n"
+        "if(fakelib_FOUND)\n"
+        "    foreach(property IMPORTED_LOCATION INTERFACE_INCLUDE_DIRECTORIES INTERFACE_COMPILE_OPTIONS)\n"
+        "        get_target_property(value fakelib::fakelib ${property})\n"
+        '        message(STATUS "${property}=${value}")\n'
+        "    endforeach()\n"
+        "endif()\n"
+        'message(STATUS "FOUND=${fakelib_FOUND}")\n'
+    )
+    out = run_cmake("-S", str(consumer), "-B", str(consumer / "b"), f"-DCMAKE_PREFIX_PATH={prefix}", "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF")
+    return out.stdout
+
+
+def test_sdk_installs_library_headers_and_a_cmake_package_in_the_usual_layout(project: Project) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    assert (prefix / "lib" / LIBRARY).read_bytes() == b"not really a library\n"
+    assert (prefix / "include" / "fakelib.h").is_file()
+    assert (prefix / "lib" / "cmake" / "fakelib" / "fakelibConfig.cmake").is_file()
+    assert (prefix / "lib" / "cmake" / "fakelib" / "fakelibConfigVersion.cmake").is_file()
+    assert not (prefix / "fakelib").exists() and not (prefix / "__init__.py").exists()  # nothing of the Python package
+
+
+def test_the_installed_cmake_package_points_into_the_prefix_and_keeps_the_interface(project: Project, tmp_path: Path) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    out = consume(tmp_path, prefix)
+    assert f"IMPORTED_LOCATION={(prefix / 'lib' / LIBRARY).as_posix()}" in out
+    assert f"INTERFACE_INCLUDE_DIRECTORIES={(prefix / 'include').as_posix()}" in out
+    assert f"INTERFACE_COMPILE_OPTIONS={COMPILE_OPTIONS}" in out  # generator expression and all
+    assert "FOUND=1" in out
+
+
+def test_the_installed_cmake_package_has_the_version_of_the_dependency(project: Project, tmp_path: Path) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    assert "FOUND=1" in consume(tmp_path, prefix, "find_package(fakelib 2.2.0 EXACT)")
+    assert "FOUND=0" in consume(tmp_path, prefix, "find_package(fakelib 3 QUIET)")
+
+
+def test_the_installation_can_be_moved(project: Project, tmp_path: Path) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    moved = tmp_path / "somewhere" / "else"
+    moved.parent.mkdir()
+    shutil.move(str(prefix), str(moved))
+    out = consume(tmp_path, moved)
+    assert f"IMPORTED_LOCATION={(moved / 'lib' / LIBRARY).as_posix()}" in out
+
+
+def test_sdk_destination_is_below_the_project_prefix(project: Project, tmp_path: Path) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK DESTINATION deps/fakelib)")
+    assert (prefix / "deps" / "fakelib" / "lib" / LIBRARY).is_file()
+    assert not (prefix / "lib" / LIBRARY).exists()
+    out = consume(tmp_path, prefix / "deps" / "fakelib")
+    assert f"IMPORTED_LOCATION={(prefix / 'deps' / 'fakelib' / 'lib' / LIBRARY).as_posix()}" in out
+
+
+def test_sdk_can_be_asked_for_together_with_the_other_kinds(project: Project) -> None:
+    prefix = sdk_project(
+        project,
+        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\n"
+        "polybind_install_dep(fakelib SDK DESTINATION sdk LICENSE DESTINATION licenses)",
+    )
+    assert (prefix / "sdk" / "lib" / LIBRARY).is_file()
+    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib" / "lib").exists()  # RUNTIME was not asked for: SDK is not the default pair
+
+
+def test_sdk_installs_nothing_for_a_system_dependency(project: Project, tmp_path: Path) -> None:
+    project.write(SETTINGS, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}")
+    prefix = project.root / "prefix"
+    run_cmake("--install", str(project.build), "--prefix", str(prefix))
+    assert "stays where it is installed: SDK installs nothing" in out.stdout
+    assert not (prefix / "lib").exists() and not (prefix / "include").exists()
+
+
+def test_sdk_installs_nothing_for_a_dependency_built_in_this_tree(project: Project, tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "fetchlib-src", "fetchlib", ["v1.0.0"])
+    project.write(fetch_toml(repo), "polybind_resolve_dep(fetchlib)\npolybind_install_dep(fetchlib SDK)")
+    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=fetch", "-DPOLYBIND_DEPS_PIN=OFF")
+    assert "its own install() rules install it: SDK installs nothing" in out.stdout

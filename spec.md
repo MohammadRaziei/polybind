@@ -303,6 +303,11 @@ polybind_package(novasvg TARGET novasvg_py)                 # the package direct
 polybind_resolve_dep(libstb)
 polybind_install_dep(libstb)                                # RUNTIME and LICENSE, below novasvg/polybind_runtime/libstb/
 polybind_install_dep(libstb RUNTIME DESTINATION novasvg/sdk/lib HEADERS DESTINATION novasvg/sdk/include)
+
+# A C++ installation (not a wheel): the dependency that came from a Python package joins the project's install prefix
+if(NOT SKBUILD)
+    polybind_install_dep(libstb SDK)                        # lib/libstb.so, include/, lib/cmake/libstb/ below the prefix
+endif()
 ```
 
 ```python
@@ -310,9 +315,10 @@ polybind_install_dep(libstb RUNTIME DESTINATION novasvg/sdk/lib HEADERS DESTINAT
 from . import polybind_runtime  # noqa: F401
 ```
 
-- `polybind_install_dep(<name> [RUNTIME [DESTINATION d]] [HEADERS [DESTINATION d]] [LICENSE [DESTINATION d]])`: no keyword means `RUNTIME` and `LICENSE`. Without `DESTINATION` the files go to `<package>/polybind_runtime/<name>/{lib,include,licenses}`; `DESTINATION` needs no `polybind_package()`.
+- `polybind_install_dep(<name> [RUNTIME [DESTINATION d]] [HEADERS [DESTINATION d]] [LICENSE [DESTINATION d]] [SDK [DESTINATION d]])`: no keyword means `RUNTIME` and `LICENSE`. Without `DESTINATION` the files go to `<package>/polybind_runtime/<name>/{lib,include,licenses}`; `DESTINATION` needs no `polybind_package()`.
   - `RUNTIME`: `install(IMPORTED_RUNTIME_ARTIFACTS ...)` (CMake 3.21) for an imported target, `install(TARGETS ... RUNTIME LIBRARY)` for one the fetch provider built. Targets that are not shared libraries are skipped (a warning when none is).
   - `HEADERS`: `INTERFACE_INCLUDE_DIRECTORIES` without generator expressions (`$<BUILD_INTERFACE:...>` is read, `$<INSTALL_INTERFACE:...>` is skipped).
+  - `SDK`: what a C++ installation needs of a dependency that came from a Python package (providers `python`, `uv`, `pip`), below `DESTINATION` (default: the install prefix itself), in the usual layout: the shared library in `lib/` (a DLL in `bin/`, its import library in `lib/`), the include directories of the targets in `include/`, and a CMake package written by polybind, `lib/cmake/<name>/<name>Config.cmake` and `<name>ConfigVersion.cmake` (the version of the dependency; for `0.x` only the same minor version is compatible). The installation then holds the project and its dependency side by side, relocatable, and `find_package(<name>)` from that prefix finds the copy. The package is written from the targets as they were resolved (library file, include directory, `INTERFACE_COMPILE_OPTIONS`, `_DEFINITIONS`, `_FEATURES`, `INTERFACE_LINK_OPTIONS`) and not copied from the Python package, because the CMake package of a wheel is relative to the root of the wheel (`site-packages`), not to itself, and would not work from another place. Nothing is installed for `fetch` (the dependency is built in this tree and its own `install()` rules join ours) and for `system` (it stays where it is installed). For a wheel the project does not call it (`if(NOT SKBUILD)`): the wheel depends on the dependency's own wheel.
   - `LICENSE`: `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` of the fetched source, or of the nearest directory above the package's CMake directory that has them (the `.dist-info` of the Python package included). A warning when there is none: redistributing a library means shipping its license.
   - A dependency that is `runtime = true` and whose `RUNTIME` is installed warns: the wheel then depends on the Python package, which brings its own copy of the library.
 - `polybind_package(<package-dir> [TARGET t...] [RUNTIME_DIR name])`: once per project, before or after `polybind_install_dep()` (the files are written at the end of the top-level CMakeLists). It installs into `<package-dir>/polybind_runtime/`:
