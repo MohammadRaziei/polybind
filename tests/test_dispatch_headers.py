@@ -169,9 +169,9 @@ def _build(root: Path, setup: str, *flags: str) -> Path:
     return modules[0].parent
 
 
-def _run_checks(module_dir: Path) -> dict:
+def _run_checks(module_dir: Path, script: str = "dispatch_checks.py") -> dict:
     env = {**os.environ, "PYTHONPATH": str(module_dir)}
-    out = subprocess.run([sys.executable, str(DATA / "dispatch_checks.py")], capture_output=True, text=True, env=env)
+    out = subprocess.run([sys.executable, str(DATA / script)], capture_output=True, text=True, env=env)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -277,6 +277,45 @@ class TestBehaviour:
 
     def test_the_memory_of_a_result_belongs_to_the_array(self, request, which) -> None:
         assert self.results(request, which)["new"]["owned_memory"] is True
+
+    def test_polybind_in_gives_each_class_the_method_of_its_own_kind(self, request, which) -> None:
+        c = self.results(request, which)["classes"]
+        assert c["methods"] == [True, True, True]  # grow_inplace, times, joined: a method of Box and of Crate
+        assert c["chain"] == [[3, 4, 5], [15, 25]]
+        assert c["module_functions"] == [True, True, [2, 3, 4], [11, 21]]
+        assert c["new"] == ["Box", [2, 4, 6], "Crate", [30, 60], "Crate"]
+        assert c["peers"][:2] == [[1, 2, 3, 1, 2, 3], [10, 20, 10, 20]]
+        assert all(o.startswith("TypeError") for o in c["peers"][2:]), c["peers"]
+        assert all(o.startswith("TypeError") for o in c["refused"]), c["refused"]
+
+    def test_a_single_class_is_still_the_class_of_its_own_kind_only(self, request, which) -> None:
+        assert self.results(request, which)["classes"]["single_class"] == [True, False, True, [3, 4, 5]]
+
+
+@pytest.fixture(scope="module")
+def without_numpy(installed: tuple[Path, dict]) -> dict:
+    """The arrays of polybind::no_framework, used in an interpreter that never imports numpy."""
+    return _run_checks(installed[0], "dispatch_nonumpy_checks.py")
+
+
+@pytest.mark.native
+class TestNoFramework:
+    def test_an_array_without_a_framework_is_a_plain_buffer_and_numpy_is_never_imported(self, without_numpy: dict) -> None:
+        assert without_numpy["numpy_imported"] is False
+        assert without_numpy["int32"] == [[2, 3], "i", [[0, 2, 4], [6, 8, 10]]]  # 0..5 times 2, mode "luma" (= 0): a new buffer
+        assert without_numpy["float64"] == [[2, 3], "d", [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]]]  # 0.5 * 2 + 1 (mode "each" = 1)
+        assert without_numpy["type"] == "memoryview"
+        assert without_numpy["input_unchanged"] == [[0, 1, 2], [3, 4, 5]]
+
+    def test_numpy_reads_the_buffer_when_the_user_has_it(self, installed: tuple[Path, dict]) -> None:
+        assert installed[1]["raw_with_numpy"] == ["int32", [2, 3], [[0, 2, 4], [6, 8, 10]], True]
+
+    def test_a_function_that_changes_its_argument_works_on_any_buffer(self, without_numpy: dict) -> None:
+        assert without_numpy["inplace"] == [[[5, 5, 5], [5, 5, 5]], [[5, 5, 5], [5, 5, 5]]]
+
+    def test_nothing_is_converted_silently_without_a_framework_either(self, without_numpy: dict) -> None:
+        for case, outcome in without_numpy["refused"].items():
+            assert outcome.startswith("TypeError"), (case, outcome)
 
 
 @pytest.mark.native

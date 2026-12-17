@@ -122,7 +122,17 @@ What it does for every call:
   `-W error`, which is how the tests of a project run).
 
 The project says how each kind is seen from Python by specialising `polybind::nanobind_backend::kind<K>` (a few lines per
-kind; see `tests/data/dispatch_module.cpp` for a complete toy module). Nothing in the headers knows about the project; they
+kind; see `tests/data/dispatch_module.cpp` for a complete toy module). Three ready-made helpers keep it short:
+
+```cpp
+// a class of the project that nanobind binds (needs a move constructor, not a copy):
+template <> struct polybind::nanobind_backend::kind<my::Graph> : polybind::class_kind<my::Graph> {};
+// a matrix type as a numpy array (the default), or as a plain memoryview, without numpy at all:
+template <> struct polybind::nanobind_backend::kind<my::mat8u> : polybind::array_kind<my_traits, std::uint8_t> {};
+template <> struct polybind::nanobind_backend::kind<my::mat64> : polybind::array_kind<my_traits, double, polybind::no_framework> {};
+// a function that is a method of the class of every kind that has one:
+polybind::def_dispatch(m, polybind::in(sparse_cls, dense_cls), "laplacian", graph_kinds, [](const auto& g) { return g.laplacian(); }, "g"_a);
+``` Nothing in the headers knows about the project; they
 use no binding library but the backend header you include (nanobind today).
 
 **CMake.** The target `polybind::polybind` only adds the include path: it finds and links no binding library.

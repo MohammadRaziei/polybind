@@ -36,7 +36,10 @@
 
 // Ready-made kinds, so that a project writes no more than it must:
 //     - a number (int, double, bool, ...) is a kind for the RESULT of a function (an Otsu level, a count): nothing to write;
-//     - polybind::array_kind<Traits, T>: a matrix type of the project as a numpy array of T (see below).
+//     - polybind::array_kind<Traits, T>: a matrix type of the project as a numpy array of T (see below); a third parameter
+//       takes numpy away: array_kind<Traits, T, polybind::no_framework> gives a `memoryview` of the standard library (a copy
+//       of the result, with its shape and format: numpy.asarray and any buffer consumer read it) and imports no framework;
+//     - polybind::class_kind<T>: a class of the project that nanobind binds (a graph, an image) as a kind, in one line.
 
 #include <cstddef>
 #include <stdexcept>
@@ -48,6 +51,51 @@
 #include "dispatch.hpp"
 
 namespace polybind {
+
+// The framework of the arrays a kind makes (array_kind's third parameter): none. A plain nanobind::ndarray cannot be used for this:
+// without a framework nanobind gives Python a DLPack capsule, which nothing but a framework can read. What the kind gives is a
+// `memoryview` of the standard library: a fresh bytearray (the result is copied once) seen with the shape and the format of the
+// result, so `memoryview.tolist()`, `numpy.asarray(x)` and every other consumer of the buffer protocol work, and no numpy (nor
+// scipy, nor torch) is imported to make it. The memory is writable and belongs to the Python object.
+struct no_framework {};
+
+namespace detail {
+template <class T, class Framework>
+struct ndarray_of {
+    using type = nanobind::ndarray<Framework, T>;
+};
+template <class T>
+struct ndarray_of<T, no_framework> {
+    using type = nanobind::object;
+};
+
+// The format character of the struct module for a number type (what memoryview.cast takes).
+template <class T>
+constexpr char buffer_format() {
+    static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool> && !std::is_same_v<T, long double>,
+                  "polybind::make_buffer: a number type of the struct module is expected");
+    if constexpr (std::is_floating_point_v<T>) return sizeof(T) == 4 ? 'f' : 'd';
+    else if constexpr (std::is_signed_v<T>) return sizeof(T) == 1 ? 'b' : sizeof(T) == 2 ? 'h' : sizeof(T) == 4 ? 'i' : 'q';
+    else return sizeof(T) == 1 ? 'B' : sizeof(T) == 2 ? 'H' : sizeof(T) == 4 ? 'I' : 'Q';
+}
+}  // namespace detail
+
+// A `memoryview` (standard library) over a copy of `count` numbers, seen with the shape `shape[0] x ... x shape[ndim - 1]` in
+// row-major order (C order). Called with the GIL held. A shape with a zero in it (no memory to see) is a flat empty view.
+template <class T>
+nanobind::object make_buffer(const T* data, const std::size_t* shape, std::size_t ndim) {
+    std::size_t count = 1;
+    for (std::size_t i = 0; i < ndim; ++i) count *= shape[i];
+    nanobind::object bytes = nanobind::steal(PyByteArray_FromStringAndSize(reinterpret_cast<const char*>(data), Py_ssize_t(count * sizeof(T))));
+    if (!bytes.is_valid()) throw nanobind::python_error();
+    nanobind::object view = nanobind::steal(PyMemoryView_FromObject(bytes.ptr()));
+    if (!view.is_valid()) throw nanobind::python_error();
+    const char format[2] = {detail::buffer_format<T>(), '\0'};
+    if (count == 0 || ndim == 0) return view.attr("cast")(format);
+    nanobind::list dims;
+    for (std::size_t i = 0; i < ndim; ++i) dims.append(nanobind::int_(shape[i]));
+    return view.attr("cast")(format, nanobind::tuple(dims));
+}
 
 struct nanobind_backend {
     template <class K, class = void>
@@ -104,7 +152,7 @@ struct nanobind_backend::kind<K, std::enable_if_t<std::is_arithmetic_v<K>>> {
 // the heap and a capsule frees it with the array. The array has the shape of the argument: (H, W) for (H, W) and (H, W, 1)
 // for (H, W, 1) when the matrix has one channel, and (H, W, C) when it has more (wrap(R&&, const holder&); without the
 // holder, wrap(R&&): (H, W) for one channel).
-template <class Traits, class T>
+template <class Traits, class T, class Framework = nanobind::numpy>
 struct array_kind {
     using matrix = typename Traits::template matrix<T>;
     using array_rw = strict<nanobind::ndarray<T, nanobind::c_contig, nanobind::device::cpu>>;
@@ -127,20 +175,53 @@ struct array_kind {
     static holder mutable_holder(const array_rw& a) { return holder{Traits::template view<T>(a.value)}; }
     static array_rw give_back(const array_rw& a) { return a; }
 
-    using new_ret = nanobind::ndarray<nanobind::numpy, T>;
+    using new_ret = typename detail::ndarray_of<T, Framework>::type;
     static constexpr auto new_policy = nanobind::rv_policy::automatic;
     static new_ret make(matrix&& m, bool three_d) {
         if (Traits::empty(m)) throw std::runtime_error("the result is empty");
-        auto* owned = new matrix(std::move(m));
-        nanobind::capsule owner(owned, [](void* p) noexcept { delete static_cast<matrix*>(p); });
-        const std::size_t shape[3] = {Traits::height(*owned), Traits::width(*owned), Traits::channels(*owned)};
-        return new_ret(Traits::data(*owned), three_d || shape[2] != 1 ? 3 : 2, shape, owner);
+        const std::size_t shape[3] = {Traits::height(m), Traits::width(m), Traits::channels(m)};
+        const std::size_t ndim = three_d || shape[2] != 1 ? 3 : 2;
+        if constexpr (std::is_same_v<Framework, no_framework>) {
+            return make_buffer<T>(Traits::data(m), shape, ndim);
+        } else {
+            auto* owned = new matrix(std::move(m));
+            nanobind::capsule owner(owned, [](void* p) noexcept { delete static_cast<matrix*>(p); });
+            return new_ret(Traits::data(*owned), ndim, shape, owner);
+        }
     }
     template <class H, class = decltype(std::declval<const H&>().three_d)>
     static new_ret wrap(matrix&& m, const H& like) {
         return make(std::move(m), like.three_d);
     }
     static new_ret wrap(matrix&& m) { return make(std::move(m), false); }
+};
+
+// A class of the project that nanobind binds (nanobind::class_<T>) as a kind, in one line:
+//     template <> struct polybind::nanobind_backend::kind<my::Graph> : polybind::class_kind<my::Graph> {};
+// A function that changes its argument gets the Python object itself and gives it back (so calls chain); one that makes a new
+// value returns a T by value (T needs a move constructor), which becomes a new Python object. The class has nothing to do
+// with arrays: no `three_d`, no shape; a kind with something special (a result that looks at its argument) writes its own.
+template <class T>
+struct class_kind {
+    using const_arg = const T&;
+    using mutable_arg = T&;
+    using mutable_ret = T&;
+    static constexpr auto policy = nanobind::rv_policy::none;
+    struct holder {
+        T& ref;
+        T& get() { return ref; }
+    };
+    struct const_holder {
+        const T& ref;
+        explicit const_holder(const T& r) : ref(r) {}
+        const T& get() { return ref; }
+    };
+    static holder mutable_holder(T& x) { return holder{x}; }
+    static T& give_back(T& x) { return x; }
+
+    using new_ret = T;
+    static constexpr auto new_policy = nanobind::rv_policy::automatic;
+    static T wrap(T&& x) { return std::move(x); }
 };
 
 }  // namespace polybind

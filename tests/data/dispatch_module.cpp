@@ -1,4 +1,5 @@
-// A toy nanobind module that uses polybind/dispatch.hpp with three kinds: two array kinds (uint8 and float) and a class.
+// A toy nanobind module that uses polybind/dispatch.hpp with three kinds: two array kinds (uint8 and float) and a class; two more
+// array kinds without a framework (no numpy) and two classes of one function (polybind::in, polybind::class_kind).
 // tests/test_dispatch_headers.py builds it (through CMake, against polybind::polybind) and runs tests/data/dispatch_checks.py.
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +38,13 @@ struct Mat {
 };
 struct Pic {
     std::vector<int> v{1, 2, 3};
+};
+// two classes that have the same members: one function is a method of both (polybind::in)
+struct Box {
+    std::vector<int> v{1, 2, 3};
+};
+struct Crate {
+    std::vector<int> v{10, 20};
 };
 
 // What polybind::array_kind needs to know about the matrix
@@ -100,6 +108,20 @@ struct polybind::nanobind_backend::kind<Pic> {
     static Pic wrap(Pic&& p) { return std::move(p); }
 };
 inline constexpr polybind::kinds<Pic, Mat<std::uint8_t>, Mat<float>> my_kinds{};
+
+// arrays without a framework: polybind::no_framework makes a plain nanobind::ndarray (the buffer protocol), numpy is not imported
+template <>
+struct polybind::nanobind_backend::kind<Mat<std::int32_t>> : polybind::array_kind<MatTraits, std::int32_t, polybind::no_framework> {};
+template <>
+struct polybind::nanobind_backend::kind<Mat<double>> : polybind::array_kind<MatTraits, double, polybind::no_framework> {};
+inline constexpr polybind::kinds<Mat<std::int32_t>, Mat<double>> raw_kinds{};
+
+// two classes as kinds in one line each (polybind::class_kind)
+template <>
+struct polybind::nanobind_backend::kind<Box> : polybind::class_kind<Box> {};
+template <>
+struct polybind::nanobind_backend::kind<Crate> : polybind::class_kind<Crate> {};
+inline constexpr polybind::kinds<Box, Crate> box_kinds{};
 
 // ---- the functions of the "library": one per kind
 void add(Pic& p, int n, mode m) {
@@ -182,6 +204,14 @@ Mat<T> tripled(const Mat<T>& g) {  // a result of more channels than the argumen
     return o;
 }
 
+// the same lambda body for Box and Crate
+template <class X>
+X times(const X& x, int n) {
+    X o = x;
+    for (int& e : o.v) e *= n;
+    return o;
+}
+
 NB_MODULE(dispatch_module, m) {
     auto pic = nb::class_<Pic>(m, "Pic").def(nb::init<>()).def_prop_ro("v", [](const Pic& p) { return p.v; });
     nb::enum_<mode>(m, "Mode").value("LUMA", mode::luma).value("EACH", mode::each);
@@ -216,4 +246,29 @@ NB_MODULE(dispatch_module, m) {
     polybind::def_dispatch(m, pic, "tripled", polybind::kinds<Mat<std::uint8_t>, Mat<float>>{}, [](const auto& x) { return tripled(x); },
                            "x"_a);
     polybind::def_dispatch(m, pic, "peek_inplace", my_kinds, [](const auto& x) { return bytes(x); }, "x"_a);
+
+    // arrays without a framework: a function that changes its argument, and one that makes a new value (any buffer is read)
+    polybind::def_dispatch(m, pic, "add_raw_inplace", raw_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a, "n"_a,
+                           "mode"_a = "luma");
+    polybind::def_dispatch(m, pic, "scaled_raw", raw_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); }, "x"_a,
+                           "n"_a, "mode"_a = "luma");
+
+    // two classes, one function: a method of each (polybind::in), a function of the module for both
+    auto box = nb::class_<Box>(m, "Box").def(nb::init<>()).def_prop_ro("v", [](const Box& b) { return b.v; });
+    auto crate = nb::class_<Crate>(m, "Crate").def(nb::init<>()).def_prop_ro("v", [](const Crate& c) { return c.v; });
+    polybind::def_dispatch(m, polybind::in(box, crate), "grow_inplace", box_kinds, [](auto& x, int n) -> auto& {
+        for (int& e : x.v) e += n;
+        return x;
+    }, "x"_a, "n"_a);
+    polybind::def_dispatch(m, polybind::in(box, crate), "times", box_kinds, [](const auto& x, int n) { return times(x, n); }, "x"_a,
+                           "n"_a);
+    polybind::def_dispatch(m, polybind::in(box, crate), "joined", box_kinds, [](const auto& x, const auto& y) {
+        auto o = x;
+        o.v.insert(o.v.end(), y.v.begin(), y.v.end());
+        return o;
+    }, "x"_a, "other"_a);
+    // a single class as before, for a kind that has no class of its own here: a function of the module only
+    polybind::def_dispatch(m, box, "plus_inplace", box_kinds, [](auto& x, int n) {
+        for (int& e : x.v) e += n;
+    }, "x"_a, "n"_a);
 }

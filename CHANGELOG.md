@@ -6,6 +6,14 @@ the settings files).
 
 ## [Unreleased]
 
+### Added
+
+- **`polybind::in(a, b, ...)`: one function as a method of several classes.** `def_dispatch(m, polybind::in(sparse_cls, dense_cls), "laplacian", kinds, ...)` gives each class the method of its own kind (the class whose type is the kind) and leaves the others alone; the function of the module is registered for every kind as before. A single class works as it always did (`def_dispatch(m, image_cls, ...)`): its method for its kind only. `def_dispatch` takes the class by forwarding reference so that `polybind::in(...)` can be a temporary.
+- **`polybind::class_kind<T>`: a class of the project as a kind, in one line.** `template <> struct polybind::nanobind_backend::kind<my::Graph> : polybind::class_kind<my::Graph> {};` replaces the 25 lines a class kind needed (`const_arg`, `mutable_arg`, `holder`, `const_holder`, `give_back`, `new_ret`, `wrap`); a function that changes it gets the Python object and gives it back, one that makes a new value returns `T` by value (a move constructor is enough, a graph that cannot be copied works).
+- **`polybind::array_kind<Traits, T, polybind::no_framework>`: arrays without numpy.** The third parameter of `array_kind` is the framework of the arrays it makes (default `nanobind::numpy`, nothing changes). With `no_framework` a result is a `memoryview` of the standard library over a fresh `bytearray`, with the shape and the format of the result (`tolist()`, `numpy.asarray(x)` and every consumer of the buffer protocol read it); nothing imports numpy, scipy or torch. A plain `nanobind::ndarray<T>` was tried first and cannot be used: without a framework nanobind gives Python a DLPack capsule that only a framework can read. The result is copied once; the arguments of such a kind are received as before (any C-contiguous buffer of exactly the type: a numpy array, an `array.array` seen through `memoryview.cast`). The helper `polybind::make_buffer<T>(data, shape, ndim)` makes such a memoryview from a pointer, for a kind that writes its own result (a matrix that is not `(H, W, C)`).
+
+Tests: `tests/data/dispatch_module.cpp` has two classes (`Box`, `Crate`) and two arrays without a framework; `dispatch_checks.py` runs them with numpy, and `dispatch_nonumpy_checks.py` in an interpreter that never imports numpy (`numpy` is not in `sys.modules` afterwards). Checked by mutation: giving the method to the first class only fails the test.
+
 ## [0.8.2] - 2026-12-13
 
 ### Added

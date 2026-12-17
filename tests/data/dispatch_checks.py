@@ -95,4 +95,27 @@ import gc  # noqa: E402
 keep = [d.scaled(srcf, 3) for _ in range(50)]
 gc.collect()
 out["new"]["owned_memory"] = all(k.ravel().tolist() == [0.0, 3.0, 6.0, 9.0, 12.0, 15.0] for k in keep)
+
+# two classes, one function: polybind::in gives each class the method of its own kind
+bx, cr = d.Box(), d.Crate()
+out["classes"] = {
+    "methods": [hasattr(d.Box, n) and hasattr(d.Crate, n) for n in ("grow_inplace", "times", "joined")],
+    "chain": [d.Box().grow_inplace(1).grow_inplace(1).v, d.Crate().grow_inplace(5).v],
+    "module_functions": [d.grow_inplace(bx, 1) is bx, d.grow_inplace(cr, 1) is cr, bx.v, cr.v],
+    "new": [
+        type(d.Box().times(2)).__name__, d.Box().times(2).v, type(d.Crate().times(3)).__name__, d.Crate().times(3).v,
+        type(d.times(d.Crate(), 2)).__name__,
+    ],
+    "peers": [
+        d.Box().joined(d.Box()).v, d.Crate().joined(d.Crate()).v,
+        outcome(lambda: d.Box().joined(d.Crate())), outcome(lambda: d.joined(d.Box(), d.Crate())),
+    ],
+    "refused": [outcome(lambda: d.grow_inplace([1, 2], 1)), outcome(lambda: d.times(d.Pic(), 2)), outcome(lambda: d.times(bx, "x"))],
+    # a single class, as before: the method of that class only, the function of the module for both
+    "single_class": [hasattr(d.Box, "plus_inplace"), hasattr(d.Crate, "plus_inplace"), d.plus_inplace(cr, 1) is cr, d.Box().plus_inplace(2).v],
+}
+# a result without a framework is a buffer that numpy reads (the input may be a numpy array too)
+raw = d.scaled_raw(np.arange(6, dtype=np.int32).reshape(2, 3), 2)
+as_np = np.asarray(raw)
+out["raw_with_numpy"] = [as_np.dtype.name, list(as_np.shape), as_np.tolist(), type(raw).__name__ == "memoryview"]
 json.dump(out, sys.stdout)

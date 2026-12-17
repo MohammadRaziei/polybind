@@ -34,6 +34,10 @@
 // - The names are checked when they are registered (POLYBIND_LINT, on by default): a name that ends with _inplace
 //   must belong to a lambda that takes `auto&`, and the other way round.
 //
+// - The method: the function is also a method of the class of a kind. `cls` is that class, or, when several kinds
+//   have a class of their own (a sparse and a dense graph), `polybind::in(sparse_cls, dense_cls)`: each class gets the
+//   method of its own kind and the others are left alone.
+//
 // Nothing in this file knows about a binding library or about the project: the backend (polybind/nanobind.hpp) and
 // the kinds come from outside.
 
@@ -55,6 +59,18 @@ namespace polybind {
 // The kinds of data a function is made for, in the order its overloads are tried.
 template <class... Ks>
 struct kinds {};
+
+// The classes a function is registered on as a method: one per kind that has a class of its own.
+//     polybind::def_dispatch(m, polybind::in(sparse_cls, dense_cls), "laplacian", graph_kinds, ...);
+// A single class needs no wrapper: def_dispatch(m, image_cls, ...) works as it always did.
+template <class... Cs>
+struct classes {
+    std::tuple<Cs&...> refs;
+};
+template <class... Cs>
+classes<Cs...> in(Cs&... cs) {
+    return classes<Cs...>{std::tuple<Cs&...>(cs...)};
+}
 
 // The name of an enum E, to be specialised by the project for each enum a lambda takes:
 //     template <> struct polybind::enum_names<my::tone_mode> {
@@ -243,6 +259,17 @@ auto make_new_overload(F f, std::tuple<Rest...>*) {
     };
 }
 
+// The method of the class of the kind K: a class that is not the class of K is left alone, and for polybind::in(...) every
+// class is asked in turn.
+template <class B, class K, class Kind, class Cls, class Fn, class... Extra>
+void def_methods(Cls& cls, const char* name, Fn& fn, const Extra&... extra) {
+    if constexpr (B::template is_class_of<Cls, K>) B::template def_method<Kind>(cls, name, fn, extra...);
+}
+template <class B, class K, class Kind, class... Cs, class Fn, class... Extra>
+void def_methods(classes<Cs...>& cs, const char* name, Fn& fn, const Extra&... extra) {
+    std::apply([&](auto&... c) { (def_methods<B, K, Kind>(c, name, fn, extra...), ...); }, cs.refs);
+}
+
 // The arguments the user gave after the name and the lambda: the descriptor of the first parameter (which is
 // the one the data comes in), then the others (descriptors, a doc string...).
 template <class B, class K, class Scope, class Cls, class F, class First, class... Extra>
@@ -252,7 +279,7 @@ void def_kind(Scope& scope, Cls& cls, const char* name, F f, First&& first, Extr
     if constexpr (changes_its_argument_v<F, K>) {
         auto overload = make_overload<B, K>(f, name, static_cast<typename S::rest*>(nullptr));
         B::template def_function<kind>(scope, name, overload, first, extra...);
-        if constexpr (B::template is_class_of<Cls, K>) B::template def_method<kind>(cls, name, overload, extra...);
+        def_methods<B, K, kind>(cls, name, overload, extra...);
     } else {
         static_assert(std::is_const_v<std::remove_reference_t<typename S::first>> &&
                           std::is_lvalue_reference_v<typename S::first>,
@@ -260,17 +287,17 @@ void def_kind(Scope& scope, Cls& cls, const char* name, F f, First&& first, Extr
         using tag = new_policy_tag<typename B::template kind<typename S::ret>>;
         auto overload = make_new_overload<B, K>(f, static_cast<typename S::rest*>(nullptr));
         B::template def_function<tag>(scope, name, overload, first, extra...);
-        if constexpr (B::template is_class_of<Cls, K>) B::template def_method<tag>(cls, name, overload, extra...);
+        def_methods<B, K, tag>(cls, name, overload, extra...);
     }
 }
 
 }  // namespace detail
 
 // Registers `name` on the module `scope` for every kind of `Ks`, and as a method of `cls` when `cls` is the class
-// of one of the kinds. `extra` is what the binding library takes after the function: the descriptor of the data
+// of one of the kinds (`cls` may also be polybind::in(a, b, ...): a method of every class that is the class of a kind). `extra` is what the binding library takes after the function: the descriptor of the data
 // parameter first (a nanobind arg, with no default), then those of the other parameters and the doc string.
 template <class Scope, class Cls, class... Ks, class F, class First, class... Extra>
-void def_dispatch(Scope& scope, Cls& cls, const char* name, kinds<Ks...>, F f, First&& first, Extra&&... extra) {
+void def_dispatch(Scope& scope, Cls&& cls, const char* name, kinds<Ks...>, F f, First&& first, Extra&&... extra) {
     using B = typename backend_of<std::decay_t<Scope>>::type;
 #if POLYBIND_LINT
     {
