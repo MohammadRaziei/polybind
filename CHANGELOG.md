@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-17
+
+### Fixed
+
+- `tests/data/dispatch_nonumpy_checks.py` was missing from 0.9.0 (a new file that did not get into the patch): the three `TestNoFramework` tests, which run the arrays of `polybind::no_framework` in an interpreter that never imports numpy, could not start. Only the tests were affected; the headers of 0.9.0 are as released.
+
 ## [0.9.0] - 2026-12-17
 
 ### Added
