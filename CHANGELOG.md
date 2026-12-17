@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-17
+
 ### Added
 
 - **`polybind::in(a, b, ...)`: one function as a method of several classes.** `def_dispatch(m, polybind::in(sparse_cls, dense_cls), "laplacian", kinds, ...)` gives each class the method of its own kind (the class whose type is the kind) and leaves the others alone; the function of the module is registered for every kind as before. A single class works as it always did (`def_dispatch(m, image_cls, ...)`): its method for its kind only. `def_dispatch` takes the class by forwarding reference so that `polybind::in(...)` can be a temporary.
