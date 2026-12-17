@@ -149,6 +149,12 @@ uses `include(third_party/polybind/polybind-config.cmake)`, which defines the sa
 third_party` exits 1 when a file is missing, was edited, or is not the installed polybind's. `-DPOLYBIND_LINT=OFF` turns
 the import-time check off for a project (for what links the target; it defines `POLYBIND_LINT=0`).
 
+Native dependencies without Python at configure time: `polybind vendor --deps third_party` also copies
+`PolybindDeps.cmake` and writes `third_party/polybind/deps.json` (the settings and the lock). The project then does
+`include(third_party/polybind/PolybindDeps.cmake)` and `polybind_deps_load(JSON third_party/polybind/deps.json)`; with the
+`fetch` (or `system`) provider no interpreter is needed. Run it again after `polybind deps record` or a change of the
+settings; `polybind vendor --check --deps third_party` exits 1 when `deps.json` is stale.
+
 ---
 
 ## Naming convention

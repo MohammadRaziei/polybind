@@ -6,6 +6,10 @@ the settings files).
 
 ## [Unreleased]
 
+### Added
+
+- **`polybind vendor --deps [--root DIR]`: resolve native dependencies with no Python at configure time.** Besides the dispatch helpers it copies `PolybindDeps.cmake` and writes `deps.json`, the settings and the lock of the project (what `polybind deps export` prints; CMake cannot read TOML), to `DIR/polybind/`, and stamps both in `VENDORED`. In CMake: `include(.../polybind/PolybindDeps.cmake)` and `polybind_deps_load(JSON .../polybind/deps.json)`. The fetch and system providers then need nothing else (the python providers are off without an interpreter); `polybind_deps_record_target()` adds no target. `polybind vendor --check --deps` also compares `deps.json` with the settings now, so a changed `pyproject.toml` or a new `polybind.lock` shows as stale.
+
 ## [0.9.1] - 2026-12-17
 
 ### Fixed

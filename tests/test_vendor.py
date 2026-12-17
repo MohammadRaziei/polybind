@@ -107,3 +107,52 @@ def test_vendor_names_a_header_that_is_missing_from_the_install(tmp_path: Path, 
     monkeypatch.setattr(vendor, "FILES", files)
     with pytest.raises(vendor.PolybindError, match="missing from the installed polybind"):
         vendor.vendor(tmp_path / "out")
+
+
+# ---- --deps: the resolver and the settings as JSON, for a configure without Python ----------------------------------
+
+DEPS_TOML = '[deps.fakelib]\nversion-spec = ">=1,<3"\nfetch.url = "file:///nowhere"\n'
+
+
+def _project(path: Path, toml: str = DEPS_TOML) -> Path:
+    path.mkdir()
+    (path / "polybind.toml").write_text(toml, encoding="utf-8")
+    return path
+
+
+def test_vendor_deps_copies_the_resolver_and_writes_the_settings_as_json(tmp_path: Path) -> None:
+    root = _project(tmp_path / "proj")
+    out = _polybind("vendor", "--deps", "--root", root, tmp_path / "out")
+    assert out.returncode == 0, out.stderr
+    copy = tmp_path / "out" / "polybind"
+    assert (copy / "PolybindDeps.cmake").read_bytes() == vendor.RESOLVER[0].read_bytes()
+    import json
+
+    data = json.loads((copy / "deps.json").read_text(encoding="utf-8"))
+    assert data["dependencies"]["fakelib"]["fetch"]["url"] == "file:///nowhere"
+    stamp = (copy / "VENDORED").read_text(encoding="utf-8")
+    assert "  PolybindDeps.cmake\n" in stamp and "  deps.json\n" in stamp
+
+
+def test_vendor_without_deps_does_not_copy_the_resolver(tmp_path: Path) -> None:
+    assert _polybind("vendor", tmp_path).returncode == 0
+    assert not (tmp_path / "polybind" / "PolybindDeps.cmake").exists()
+    assert not (tmp_path / "polybind" / "deps.json").exists()
+
+
+def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
+    root = _project(tmp_path / "proj")
+    vendor.vendor(tmp_path / "out", root)
+    assert vendor.check(tmp_path / "out", root) == []
+    (root / "polybind.toml").write_text(DEPS_TOML.replace(">=1,<3", ">=2,<3"), encoding="utf-8")
+    problems = vendor.check(tmp_path / "out", root)
+    assert len(problems) == 1 and problems[0].startswith("deps.json: the settings or the lock")
+    out = _polybind("vendor", "--check", "--deps", "--root", root, tmp_path / "out")
+    assert out.returncode == 1 and "deps.json" in out.stdout
+
+
+def test_check_finds_a_missing_snapshot(tmp_path: Path) -> None:
+    root = _project(tmp_path / "proj")
+    vendor.vendor(tmp_path / "out", root)
+    (tmp_path / "out" / "polybind" / "deps.json").unlink()
+    assert "deps.json: missing" in vendor.check(tmp_path / "out", root)

@@ -684,3 +684,26 @@ def test_cmake_dir_command() -> None:
                          capture_output=True, text=True, check=False)
     assert out.returncode == 0
     assert (Path(out.stdout.strip()) / "PolybindDeps.cmake").is_file()
+
+
+# --------------------------------------------------------------------------- a vendored resolver: no Python at configure time
+
+
+def test_vendored_resolver_fetches_without_python(project: Project) -> None:
+    repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.2.0"])
+    toml = fetch_toml(repo)
+    project.write(toml, FETCHLIB)
+    (project.src / "polybind.lock").write_text(
+        'schema = 1\n\n[deps.fetchlib]\ntag = "v1.0.0"\nprovider = "fetch"\n', encoding="utf-8")
+    vend = project.root / "vend"
+    subprocess.run([sys.executable, "-m", "polybind", "vendor", "--deps", "--root", str(project.src), str(vend)],
+                   check=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
+    (project.src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES NONE)\n"
+        f'include("{vend.as_posix()}/polybind/PolybindDeps.cmake")\n'
+        f'polybind_deps_load(JSON "{vend.as_posix()}/polybind/deps.json")\n{FETCHLIB}\npolybind_deps_record_target()\n')
+    # Not even a broken interpreter is looked at: fetch is forced, and the settings come from the snapshot.
+    out = run_cmake("-S", str(project.src), "-B", str(project.build), "-DPOLYBIND_DEPS_PROVIDER=fetch",
+                    "-DPOLYBIND_DEPS_PYTHON=/nonexistent/python", env={"PYTHONPATH": ""})
+    assert "deps: fetchlib 1.0.0 (fetch)" in out.stdout  # the tag of the lock in the snapshot, not the newest
+    assert "no polybind_deps_record target" in out.stdout

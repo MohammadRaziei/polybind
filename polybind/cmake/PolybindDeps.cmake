@@ -150,11 +150,26 @@ function(_polybind_deps_interpreter out)
     set(${out} "${_py}" PARENT_SCOPE)
 endfunction()
 
-# polybind_deps_load([ROOT <dir>]): the settings and the lock of the project in <dir> (default: CMAKE_SOURCE_DIR).
+# polybind_deps_load([ROOT <dir>] [JSON <file>]): the settings and the lock of the project in <dir> (default: CMAKE_SOURCE_DIR).
+# JSON <file>: the snapshot that `polybind vendor --deps` wrote (`deps.json`) is read instead of running Python, so a build
+# with a vendored PolybindDeps.cmake needs no polybind and no interpreter (the fetch and system providers never did; the
+# python providers are simply off without one). `polybind_deps_record_target()` adds nothing then.
 function(polybind_deps_load)
-    cmake_parse_arguments(PARSE_ARGV 0 _a "" "ROOT" "")
+    cmake_parse_arguments(PARSE_ARGV 0 _a "" "ROOT;JSON" "")
     if(NOT _a_ROOT)
         set(_a_ROOT "${CMAKE_SOURCE_DIR}")
+    endif()
+    if(_a_JSON)
+        file(READ "${_a_JSON}" _json)
+        set_property(GLOBAL PROPERTY POLYBIND_DEPS_JSON "${_json}")
+        set_property(GLOBAL PROPERTY POLYBIND_DEPS_ROOT "${_a_ROOT}")
+        set_property(GLOBAL PROPERTY POLYBIND_DEPS_FROM_SNAPSHOT TRUE)
+        file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/polybind-deps")
+        file(WRITE "${CMAKE_BINARY_DIR}/polybind-deps/pin.txt" "${POLYBIND_DEPS_PIN}\n")
+        if(NOT CMAKE_SCRIPT_MODE_FILE)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_a_JSON}")
+        endif()
+        return()
     endif()
     _polybind_deps_interpreter(_py)
     if(_py STREQUAL "")
@@ -760,6 +775,11 @@ function(polybind_deps_record_target)
     get_property(_py GLOBAL PROPERTY POLYBIND_DEPS_PYTHON_EXE)
     if(NOT _root)
         message(FATAL_ERROR "deps: call polybind_deps_load() before polybind_deps_record_target()")
+    endif()
+    get_property(_snapshot GLOBAL PROPERTY POLYBIND_DEPS_FROM_SNAPSHOT)
+    if(_snapshot)
+        message(STATUS "deps: settings read from the vendored snapshot, so there is no polybind_deps_record target")
+        return()
     endif()
     add_custom_target(polybind_deps_record
         COMMAND "${_py}" -m polybind deps record --root "${_root}" --build-dir "${CMAKE_BINARY_DIR}"
