@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -299,7 +300,7 @@ NO_CLI_CMAKE_DIR = 'python.commands.cmake-dir = ["<PYTHON>", "-c", "print(__impo
 COMPILE_OPTIONS = "$<$<CXX_COMPILER_ID:MSVC>:/wd4251;/wd4275>"
 
 
-def make_sdk_wheel(dest: Path) -> Path:
+def make_sdk_wheel(dest: Path, *, library: bytes | None = None, vendored: dict[str, str] | None = None) -> Path:
     """A wheel like the one of libstb: <package>/sdk/{lib/libfakelib.so, include/fakelib.h, lib/cmake/fakelib/fakelibConfig.cmake}.
 
     As in a real one, its CMake package is relative to the root of the wheel (site-packages), not to itself: the files are
@@ -307,7 +308,7 @@ def make_sdk_wheel(dest: Path) -> Path:
     files = {
         "fakelib/__init__.py": "from pathlib import Path\n\n\ndef get_cmake_dir():\n    return str(Path(__file__).parent / 'sdk' / 'lib' / 'cmake' / 'fakelib')\n",
         "fakelib/sdk/include/fakelib.h": "#pragma once\n",
-        f"fakelib/sdk/lib/{LIBRARY}": "not really a library\n",
+        f"fakelib/sdk/lib/{LIBRARY}": "not really a library\n" if library is None else library,
         "fakelib/sdk/lib/cmake/fakelib/fakelibConfig.cmake": (
             "set(fakelib_VERSION 2.2.0)\n"
             'get_filename_component(_root "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)\n'
@@ -321,10 +322,13 @@ def make_sdk_wheel(dest: Path) -> Path:
         "fakelib-2.2.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: fakelib\nVersion: 2.2.0\n",
         "fakelib-2.2.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: polybind-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
     }
+    for name, text in (vendored or {}).items():  # what auditwheel puts beside the package: <package>.libs/
+        files[f"fakelib.libs/{name}"] = text
     record = ""
     for path, text in files.items():
-        digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
-        record += f"{path},sha256={digest},{len(text.encode())}\n"
+        data = text if isinstance(text, bytes) else text.encode()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        record += f"{path},sha256={digest},{len(data)}\n"
     files["fakelib-2.2.0.dist-info/RECORD"] = record + "fakelib-2.2.0.dist-info/RECORD,,\n"
     dest.mkdir(parents=True, exist_ok=True)
     wheel = dest / "fakelib-2.2.0-py3-none-any.whl"
@@ -334,8 +338,8 @@ def make_sdk_wheel(dest: Path) -> Path:
     return wheel
 
 
-def sdk_project(project: Project, body: str) -> Path:
-    make_sdk_wheel(project.wheels)
+def sdk_project(project: Project, body: str, **wheel: object) -> Path:
+    make_sdk_wheel(project.wheels, **wheel)
     project.write(SETTINGS + NO_CLI_CMAKE_DIR, body)
     project.configure("-DPOLYBIND_DEPS_PROVIDER=python")
     prefix = project.root / "prefix"
@@ -427,3 +431,36 @@ def test_sdk_installs_nothing_for_a_dependency_built_in_this_tree(project: Proje
     project.write(fetch_toml(repo), "polybind_resolve_dep(fetchlib)\npolybind_install_dep(fetchlib SDK)")
     out = project.configure("-DPOLYBIND_DEPS_PROVIDER=fetch", "-DPOLYBIND_DEPS_PIN=OFF")
     assert "its own install() rules install it: SDK installs nothing" in out.stdout
+
+
+# --- SDK: the libraries that auditwheel vendors (<package>.libs/) go along with the copy ------------------------------
+
+VENDORED = {"libstdc++-85f2cd6d.so.6.0.33": "vendored 1\n", "libgcc_s-2d945d6c.so.1": "vendored 2\n"}
+LINUX = pytest.mark.skipif(sys.platform != "linux", reason="auditwheel is Linux only")
+
+
+@LINUX
+def test_sdk_installs_the_libraries_that_the_wheel_vendored_beside_the_library(project: Project) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)", vendored=VENDORED)
+    for name, text in VENDORED.items():
+        assert (prefix / "lib" / name).read_text() == text
+    assert not (prefix / "fakelib.libs").exists()
+
+
+@LINUX
+def test_sdk_has_nothing_to_add_for_a_wheel_without_vendored_libraries(project: Project) -> None:
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    assert sorted(p.name for p in (prefix / "lib").iterdir()) == ["cmake", LIBRARY]
+
+
+@LINUX
+@pytest.mark.skipif(shutil.which("cc") is None or shutil.which("readelf") is None, reason="needs a C compiler and readelf")
+def test_sdk_sets_the_rpath_of_the_copy_to_origin(project: Project, tmp_path: Path) -> None:
+    """In the wheel the library looks for the vendored ones at $ORIGIN/../../../fakelib.libs; in the installation, beside itself."""
+    source = tmp_path / "f.c"
+    source.write_text("int fakelib_answer(void) { return 42; }\n")
+    library = tmp_path / LIBRARY
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,--disable-new-dtags", "-Wl,-rpath,$ORIGIN/../../../fakelib.libs", "-o", str(library), str(source)], check=True)
+    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)", library=library.read_bytes(), vendored=VENDORED)
+    dynamic = subprocess.run(["readelf", "-d", str(prefix / "lib" / LIBRARY)], capture_output=True, text=True, check=True).stdout
+    assert "[$ORIGIN]" in dynamic and "fakelib.libs" not in dynamic
