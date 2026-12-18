@@ -109,12 +109,30 @@ struct polybind::nanobind_backend::kind<Pic> {
 };
 inline constexpr polybind::kinds<Pic, Mat<std::uint8_t>, Mat<float>> my_kinds{};
 
-// arrays without a framework: polybind::no_framework makes a plain nanobind::ndarray (the buffer protocol), numpy is not imported
+// arrays that need no NumPy: polybind::own_array gives polybind's Array (buffer protocol, DLPack, .numpy()), a view with no copy
 template <>
-struct polybind::nanobind_backend::kind<Mat<std::int32_t>> : polybind::array_kind<MatTraits, std::int32_t, polybind::no_framework> {};
+struct polybind::nanobind_backend::kind<Mat<std::int32_t>> : polybind::array_kind<MatTraits, std::int32_t, polybind::own_array> {};
 template <>
-struct polybind::nanobind_backend::kind<Mat<double>> : polybind::array_kind<MatTraits, double, polybind::no_framework> {};
+struct polybind::nanobind_backend::kind<Mat<double>> : polybind::array_kind<MatTraits, double, polybind::own_array> {};
 inline constexpr polybind::kinds<Mat<std::int32_t>, Mat<double>> raw_kinds{};
+
+// a result of a kind that makes its own array (polybind::make_array): a matrix stored by columns, seen with strides, with no copy
+struct Cols {
+    std::size_t rows = 0, cols = 0;
+    std::vector<double> v;  // by columns: v[j * rows + i]
+};
+template <>
+struct polybind::nanobind_backend::kind<Cols> {
+    using new_ret = nb::object;
+    static constexpr auto new_policy = nb::rv_policy::automatic;
+    static new_ret wrap(Cols&& c) {
+        auto* owned = new Cols(std::move(c));
+        nb::capsule owner(owned, [](void* p) noexcept { delete static_cast<Cols*>(p); });
+        const std::size_t shape[2] = {owned->rows, owned->cols};
+        const std::int64_t strides[2] = {1, std::int64_t(owned->rows)};  // in elements
+        return polybind::make_array<double>(owned->v.data(), 2, shape, owner, strides);
+    }
+};
 
 // two classes as kinds in one line each (polybind::class_kind)
 template <>
@@ -252,6 +270,15 @@ NB_MODULE(dispatch_module, m) {
                            "mode"_a = "luma");
     polybind::def_dispatch(m, pic, "scaled_raw", raw_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); }, "x"_a,
                            "n"_a, "mode"_a = "luma");
+
+    // a result that is an array of a kind of its own, by columns (strides): the same shape as the argument, 10 * row + column
+    polybind::def_dispatch(m, pic, "by_columns", raw_kinds, [](const auto& x) {
+        Cols c{std::size_t(x.h), std::size_t(x.w), {}};
+        c.v.resize(c.rows * c.cols);
+        for (std::size_t i = 0; i < c.rows; ++i)
+            for (std::size_t j = 0; j < c.cols; ++j) c.v[j * c.rows + i] = double(10 * i + j);
+        return c;
+    }, "x"_a);
 
     // two classes, one function: a method of each (polybind::in), a function of the module for both
     auto box = nb::class_<Box>(m, "Box").def(nb::init<>()).def_prop_ro("v", [](const Box& b) { return b.v; });

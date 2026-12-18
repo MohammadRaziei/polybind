@@ -294,26 +294,57 @@ class TestBehaviour:
 
 @pytest.fixture(scope="module")
 def without_numpy(installed: tuple[Path, dict]) -> dict:
-    """The arrays of polybind::no_framework, used in an interpreter that never imports numpy."""
+    """The arrays of polybind::own_array in an interpreter where NumPy is not installed (import numpy fails)."""
     return _run_checks(installed[0], "dispatch_nonumpy_checks.py")
 
 
 @pytest.mark.native
-class TestNoFramework:
-    def test_an_array_without_a_framework_is_a_plain_buffer_and_numpy_is_never_imported(self, without_numpy: dict) -> None:
+class TestOwnArray:
+    def test_an_array_needs_no_numpy_and_numpy_is_never_imported(self, without_numpy: dict) -> None:
         assert without_numpy["numpy_imported"] is False
-        assert without_numpy["int32"] == [[2, 3], "i", [[0, 2, 4], [6, 8, 10]]]  # 0..5 times 2, mode "luma" (= 0): a new buffer
-        assert without_numpy["float64"] == [[2, 3], "d", [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]]]  # 0.5 * 2 + 1 (mode "each" = 1)
-        assert without_numpy["type"] == "memoryview"
+        assert without_numpy["type"] == ["Array", "polybind"]
+        assert without_numpy["int32"] == [[2, 3], "i", "int32", [[0, 2, 4], [6, 8, 10]], [[0, 2, 4], [6, 8, 10]]]  # 0..5 times 2
+        assert without_numpy["float64"] == [[2, 3], "d", "float64", [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]]]  # 0.5 * 2 + 1 ("each")
         assert without_numpy["input_unchanged"] == [[0, 1, 2], [3, 4, 5]]
 
-    def test_numpy_reads_the_buffer_when_the_user_has_it(self, installed: tuple[Path, dict]) -> None:
-        assert installed[1]["raw_with_numpy"] == ["int32", [2, 3], [[0, 2, 4], [6, 8, 10]], True]
+    def test_the_properties_of_an_array(self, without_numpy: dict) -> None:
+        # ndim, size, itemsize, nbytes, strides (bytes), len, repr, x[1, 2]
+        assert without_numpy["sizes"] == [2, 6, 4, 24, [12, 4], 2, "Array(shape=(2, 3), dtype=int32)", 10]
+
+    def test_an_array_a_memoryview_of_it_and_the_numpy_of_it_are_one_memory(self, without_numpy: dict) -> None:
+        assert without_numpy["shared_memory"] == [[[7, 2, 4], [6, 9, 10]]] * 2
+
+    def test_dlpack_makes_a_capsule_per_call_on_the_cpu(self, without_numpy: dict) -> None:
+        assert without_numpy["dlpack"] == [["PyCapsule", "PyCapsule"], [1, 0]]
+
+    def test_numpy_without_numpy_says_what_to_do(self, without_numpy: dict) -> None:
+        assert without_numpy["numpy_method"].startswith("ImportError: NumPy is not installed")
+        assert "memoryview(x)" in without_numpy["numpy_method"]
+
+    def test_an_array_is_read_back_as_an_argument(self, without_numpy: dict) -> None:
+        assert without_numpy["round_trip"] == [[7, 2, 4], [6, 9, 10]]
+
+    def test_a_result_with_strides_is_a_view_of_the_memory_it_owns(self, without_numpy: dict) -> None:
+        # stored by columns (strides 8 and 16 bytes for 2 rows of float64), read by rows: no copy, no transposition
+        assert without_numpy["by_columns"] == [[2, 3], [[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]], [8, 16], "d", [[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]]]
+
+    def test_with_numpy_an_array_turns_into_numpy_arrays_that_share_its_memory(self, installed: tuple[Path, dict]) -> None:
+        a = installed[1]["array_with_numpy"]
+        assert a["type"] == ["Array", "polybind"]  # not a numpy array: it needs none
+        assert a["numpy"][:3] == ["numpy", "int32", [2, 3]]
+        written = [[100, 2, 4], [6, 8, 10]]  # one write, by numpy.asarray: the Array, x.numpy() and from_dlpack all see it
+        assert a["after_write_through_numpy"] == [written] * 3
+        assert a["dlpack_device"] == [1, 0]
+        assert a["round_trip"] == written
+
+    def test_with_numpy_a_result_with_strides_keeps_them(self, installed: tuple[Path, dict]) -> None:
+        by_rows = [[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]]
+        assert installed[1]["by_columns_with_numpy"] == [by_rows, [8, 16], by_rows, by_rows, [8, 16]]
 
     def test_a_function_that_changes_its_argument_works_on_any_buffer(self, without_numpy: dict) -> None:
         assert without_numpy["inplace"] == [[[5, 5, 5], [5, 5, 5]], [[5, 5, 5], [5, 5, 5]]]
 
-    def test_nothing_is_converted_silently_without_a_framework_either(self, without_numpy: dict) -> None:
+    def test_nothing_is_converted_silently_without_numpy_either(self, without_numpy: dict) -> None:
         for case, outcome in without_numpy["refused"].items():
             assert outcome.startswith("TypeError"), (case, outcome)
 

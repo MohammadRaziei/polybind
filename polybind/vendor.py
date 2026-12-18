@@ -131,9 +131,13 @@ def check(directory: Path, deps_root: Path | None = None) -> list[str]:
             problems.append(f"{name}: changed since it was copied (the stamp has another hash)")
         elif name in sources and _sha256(path) != _sha256(sources[name]):
             problems.append(f"{name}: from polybind {version}, the installed one differs (run `polybind vendor` again)")
-    if SNAPSHOT in stamped and deps_root is not None and (target / SNAPSHOT).is_file():
-        if (target / SNAPSHOT).read_text(encoding="utf-8") != _snapshot(deps_root):
-            problems.append(f"{SNAPSHOT}: the settings or the lock of {deps_root} changed (run `polybind vendor --deps` again)")
+    if (
+        SNAPSHOT in stamped
+        and deps_root is not None
+        and (target / SNAPSHOT).is_file()
+        and (target / SNAPSHOT).read_text(encoding="utf-8") != _snapshot(deps_root)
+    ):
+        problems.append(f"{SNAPSHOT}: the settings or the lock of {deps_root} changed (run `polybind vendor --deps` again)")
     return problems
 
 

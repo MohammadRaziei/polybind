@@ -114,8 +114,19 @@ out["classes"] = {
     # a single class, as before: the method of that class only, the function of the module for both
     "single_class": [hasattr(d.Box, "plus_inplace"), hasattr(d.Crate, "plus_inplace"), d.plus_inplace(cr, 1) is cr, d.Box().plus_inplace(2).v],
 }
-# a result without a framework is a buffer that numpy reads (the input may be a numpy array too)
+# NumPy is installed: an Array is not a numpy array (it needs none), and it turns into one with no copy, three ways
 raw = d.scaled_raw(np.arange(6, dtype=np.int32).reshape(2, 3), 2)
-as_np = np.asarray(raw)
-out["raw_with_numpy"] = [as_np.dtype.name, list(as_np.shape), as_np.tolist(), type(raw).__name__ == "memoryview"]
+as_np = raw.numpy()
+viewed = np.asarray(raw)
+viewed[0, 0] = 100  # numpy.asarray(x) and x.numpy() are views of the memory of x
+shared = np.from_dlpack(raw)  # DLPack too (numpy gives it read-only for a legacy capsule: only read)
+out["array_with_numpy"] = {
+    "type": [type(raw).__name__, type(raw).__module__],
+    "numpy": [type(as_np).__module__, as_np.dtype.name, list(as_np.shape), as_np.tolist()],
+    "after_write_through_numpy": [raw.tolist(), as_np.tolist(), shared.tolist()],
+    "dlpack_device": list(raw.__dlpack_device__()),
+    "round_trip": d.scaled_raw(raw, 1).tolist(),  # an Array is a buffer, so it is read back
+}
+cols = d.by_columns(np.zeros((2, 3), dtype=np.int32))
+out["by_columns_with_numpy"] = [cols.tolist(), list(cols.strides), cols.numpy().tolist(), np.from_dlpack(cols).tolist(), list(cols.numpy().strides)]
 json.dump(out, sys.stdout)

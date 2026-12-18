@@ -6,9 +6,22 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
 ### Added
 
 - **`polybind vendor --deps [--root DIR]`: resolve native dependencies with no Python at configure time.** Besides the dispatch helpers it copies `PolybindDeps.cmake` and writes `deps.json`, the settings and the lock of the project (what `polybind deps export` prints; CMake cannot read TOML), to `DIR/polybind/`, and stamps both in `VENDORED`. In CMake: `include(.../polybind/PolybindDeps.cmake)` and `polybind_deps_load(JSON .../polybind/deps.json)`. The fetch and system providers then need nothing else (the python providers are off without an interpreter); `polybind_deps_record_target()` adds no target. `polybind vendor --check --deps` also compares `deps.json` with the settings now, so a changed `pyproject.toml` or a new `polybind.lock` shows as stale.
+- **`polybind::own_array`: arrays that need no NumPy, with DLPack and `.numpy()`.** The third parameter of `array_kind` takes it: a result is polybind's own `Array`, a view of the memory of the result (an owner keeps it alive; no copy) with
+  - the buffer protocol: `memoryview(x)`, `numpy.asarray(x)` (no copy) and whatever else reads a buffer;
+  - DLPack: `x.__dlpack__()` (a capsule per call) and `x.__dlpack_device__()`: `numpy.from_dlpack(x)`, `torch.from_dlpack(x)`...;
+  - `x.numpy()`, as a PyTorch tensor has: `numpy.asarray(x)` on request; without numpy an `ImportError` that says so. Nothing imports numpy before it is called;
+  - `shape`, `strides` (bytes), `ndim`, `size`, `itemsize`, `nbytes`, `dtype`, `format`, `tolist()`, `x[i, j]` and `x[i, j] = v`.
+  An Array is a buffer, so a function that takes `strict<ndarray<...>>` reads it back. The class is registered once, by the first `make_array`, and shared by every module that uses polybind (`inline namespace v1` is the version of its layout). Tested in an interpreter where `import numpy` fails (`sys.modules["numpy"] = None`) and with numpy installed (`.numpy()`, `numpy.asarray`, `numpy.from_dlpack`); torch and jax were not run. Checked by mutation (DLPack without strides, a copying `.numpy()`).
+- `polybind::make_array<T>(data, ndim, shape, owner, strides)`: an Array from a pointer, strides in elements, for a kind that writes its own result (a column-major matrix seen as it is, with no transposed copy). The Array of a result keeps the memory of `owner`.
+
+### Removed
+
+- `polybind::no_framework` and `polybind::make_buffer`, which were in 0.9.0 and 0.9.1 only: they copied the result into a `bytearray` because `nanobind::ndarray<T>` without a framework gives Python a bare DLPack capsule (no buffer, no methods) and nanobind's `memview` framework a `memoryview` (no DLPack, nothing to convert with). `own_array` replaces them, with no copy.
 
 ## [0.9.1] - 2026-12-17
 
