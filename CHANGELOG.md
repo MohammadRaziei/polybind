@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-18
+
 ### Fixed
 
 - **`polybind_install_dep(<dep> SDK)` on Linux: the libraries that auditwheel vendored work in the installation.** A repaired wheel (always on musllinux: `libstdc++-<hash>.so`, `libgcc_s-<hash>.so`) keeps them in `<package>.libs/` beside the package, and its shared library finds them at `$ORIGIN/../../../<package>.libs`. SDK copied only the library, so the installed copy failed to load (`Error loading shared library libstdc++-85f2cd6d.so.6.0.33`). They are now installed beside the copy, whose RPATH is set to `$ORIGIN` (CMake 3.21 or newer; with an older one they are installed and a warning says the RPATH is not set). Nothing changes for a wheel without a `<package>.libs/` directory.
