@@ -50,6 +50,8 @@ class LockEntry:
 @dataclass
 class Lock:
     entries: dict[str, LockEntry] = field(default_factory=dict)
+    # name -> the resolved settings, so that CMake can fetch with no Python
+    settings: dict[str, dict] = field(default_factory=dict)
 
 
 def _unknown(kind: str, name: str, allowed: set[str], origin: str) -> LockError:
@@ -105,7 +107,43 @@ def read_lock(path: Path) -> Lock:
     deps = data.get("deps", {})
     if not isinstance(deps, dict):
         raise LockError(f"{origin}: [deps] must be a table")
-    return Lock({name: validate_entry(name, body, origin) for name, body in deps.items()})
+    lock = Lock()
+    for name, body in deps.items():
+        if isinstance(body, dict) and "settings" in body:
+            body = dict(body)
+            settings = body.pop("settings")
+            if not isinstance(settings, dict):
+                raise LockError(f"{origin}: [deps.{name}.settings] must be a table")
+            lock.settings[name] = _restore_nulls(settings)
+            if not body:
+                continue
+        lock.entries[name] = validate_entry(name, body, origin)
+    return lock
+
+
+def _restore_nulls(table: dict) -> dict:
+    out = {k: _restore_nulls(v) if isinstance(v, dict) else v for k, v in table.items() if k != "null_keys"}
+    out.update(dict.fromkeys(table.get("null_keys", [])))
+    return out
+
+
+def _render_table(path: str, table: dict) -> list[str]:
+    """TOML that the CMake reader also understands: bare keys, one JSON value per line."""
+    lines = ["", f"[{path}]"]
+    nulls = [k for k, v in table.items() if v is None]
+    subtables = []
+    for key, value in table.items():
+        if not _BARE_KEY.match(key):
+            raise LockError(f"{LOCK_FILE}: [{path}] key '{key}' cannot be recorded")
+        if isinstance(value, dict):
+            subtables.append((key, value))
+        elif value is not None:
+            lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
+    if nulls:
+        lines.append(f"null_keys = {json.dumps(nulls)}")
+    for key, value in subtables:
+        lines += _render_table(f"{path}.{key}", value)
+    return lines
 
 
 def _key(name: str) -> str:
@@ -125,6 +163,10 @@ def render_lock(lock: Lock) -> str:
         lines.append(f"provider = {json.dumps(entry.provider)}")
         if entry.commit:
             lines.append(f"commit   = {json.dumps(entry.commit)}")
+    for name in sorted(lock.settings):
+        if not _BARE_KEY.match(name):
+            raise LockError(f"{LOCK_FILE}: '{name}' cannot be recorded")
+        lines += _render_table(f"deps.{name}.settings", lock.settings[name])
     return "\n".join(lines) + "\n"
 
 

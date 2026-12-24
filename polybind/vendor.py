@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 import shutil
 from pathlib import Path
@@ -32,16 +31,28 @@ FILES: tuple[tuple[Path, str], ...] = (
     (PACKAGE / "cmake" / "polybind-config.cmake", "polybind-config.cmake"),
 )
 # ``--deps``: the dependency resolver too, and the settings it reads as JSON (CMake cannot read TOML), so that a build
-# needs no Python: ``include(DIR/polybind/PolybindDeps.cmake)`` and ``polybind_deps_load(JSON DIR/polybind/deps.json)``.
+# needs no Python: ``include(DIR/polybind/PolybindDeps.cmake)`` and ``polybind_deps_load() (reads polybind.lock)``.
 RESOLVER = (PACKAGE / "cmake" / "PolybindDeps.cmake", "PolybindDeps.cmake")
-SNAPSHOT = "deps.json"
 
 
-def _snapshot(root: Path) -> str:
-    """The text of ``deps.json``: what ``polybind deps export`` gives for the project in ``root``, lock included."""
+def _lock_problem(root: Path) -> str | None:
+    """Why polybind.lock cannot serve a build with no Python, or None."""
     from polybind.config import load_config  # noqa: PLC0415 (only --deps needs them)
-    from polybind.deps import check_lock, export, load_dependencies  # noqa: PLC0415
+    from polybind.deps import declared_settings, load_dependencies  # noqa: PLC0415
     from polybind.lock import Lock, read_lock  # noqa: PLC0415
+
+    lock_path = root / "polybind.lock"
+    lock = read_lock(lock_path) if lock_path.is_file() else Lock()
+    if lock.settings != declared_settings(load_dependencies(load_config(root))):
+        return "polybind.lock: the recorded settings are missing or out of date (run `polybind vendor --deps`)"
+    return None
+
+
+def _record_settings(root: Path) -> None:
+    """Put the declared settings into polybind.lock (tags and providers stay as recorded)."""
+    from polybind.config import load_config  # noqa: PLC0415
+    from polybind.deps import check_lock, declared_settings, load_dependencies  # noqa: PLC0415
+    from polybind.lock import Lock, read_lock, write_lock  # noqa: PLC0415
 
     deps = load_dependencies(load_config(root))
     lock_path = root / "polybind.lock"
@@ -49,7 +60,8 @@ def _snapshot(root: Path) -> str:
     _warnings, errors = check_lock(deps, lock)
     if errors:
         raise PolybindError("; ".join(errors))
-    return json.dumps(export(deps, lock), indent=2) + "\n"
+    lock.settings = declared_settings(deps)
+    write_lock(lock_path, lock)
 
 
 def _sha256(path: Path) -> str:
@@ -92,21 +104,19 @@ def _read_stamp(path: Path) -> tuple[str, dict[str, str]]:
 
 
 def vendor(directory: Path, deps_root: Path | None = None) -> list[str]:
-    """Copy the helpers to ``directory/polybind``; return the names written. ``deps_root``: also the resolver and the snapshot."""
+    """Copy the helpers to ``directory/polybind``; return the names written. ``deps_root``: also the resolver."""
     files = FILES + ((RESOLVER,) if deps_root else ())
     for source, _name in files:
         if not source.is_file():
             raise PolybindError(f"{source}: missing from the installed polybind (reinstall it)")
-    snapshot = _snapshot(deps_root) if deps_root else None
+    if deps_root:
+        _record_settings(deps_root)
     target = directory / "polybind"
     target.mkdir(parents=True, exist_ok=True)
     hashes: dict[str, str] = {}
     for source, name in files:
         shutil.copyfile(source, target / name)
         hashes[name] = _sha256(source)
-    if snapshot is not None:
-        (target / SNAPSHOT).write_text(snapshot, encoding="utf-8")
-        hashes[SNAPSHOT] = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
     (target / STAMP).write_text(_stamp_text(_own_version(), hashes), encoding="utf-8")
     return list(hashes)
 
@@ -114,8 +124,8 @@ def vendor(directory: Path, deps_root: Path | None = None) -> list[str]:
 def check(directory: Path, deps_root: Path | None = None) -> list[str]:
     """What is wrong with the copy in ``directory/polybind``: empty when it is the installed polybind's, byte for byte.
 
-    A copy made with ``--deps`` (the stamp lists ``deps.json``) is also compared with the settings of ``deps_root`` now:
-    a changed ``pyproject.toml``/``polybind.toml`` or a new ``polybind.lock`` makes the snapshot stale."""
+    A copy made with ``--deps`` (the stamp lists ``PolybindDeps.cmake``) is also compared with the settings of ``deps_root`` now:
+    a changed ``pyproject.toml``/``polybind.toml`` makes the lock stale."""
     target = directory / "polybind"
     stamp = target / STAMP
     if not stamp.is_file():
@@ -131,13 +141,8 @@ def check(directory: Path, deps_root: Path | None = None) -> list[str]:
             problems.append(f"{name}: changed since it was copied (the stamp has another hash)")
         elif name in sources and _sha256(path) != _sha256(sources[name]):
             problems.append(f"{name}: from polybind {version}, the installed one differs (run `polybind vendor` again)")
-    if (
-        SNAPSHOT in stamped
-        and deps_root is not None
-        and (target / SNAPSHOT).is_file()
-        and (target / SNAPSHOT).read_text(encoding="utf-8") != _snapshot(deps_root)
-    ):
-        problems.append(f"{SNAPSHOT}: the settings or the lock of {deps_root} changed (run `polybind vendor --deps` again)")
+    if RESOLVER[1] in stamped and deps_root is not None and (problem := _lock_problem(deps_root)):
+        problems.append(problem)
     return problems
 
 
@@ -165,9 +170,9 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         "and a VENDORED stamp, for a project that must build without polybind installed. In CMake:\n"
         "  include(DIR/polybind/polybind-config.cmake)\n"
         "  target_link_libraries(my_module PRIVATE polybind::polybind)\n"
-        "With --deps, PolybindDeps.cmake and deps.json come too (no Python at configure time):\n"
+        "With --deps, PolybindDeps.cmake comes too (no Python at configure time):\n"
         "  include(DIR/polybind/PolybindDeps.cmake)\n"
-        "  polybind_deps_load(JSON DIR/polybind/deps.json)",
+        "  polybind_deps_load() (reads polybind.lock)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("directory", metavar="DIR", type=Path, help="where to put the polybind/ directory (the include path)")
@@ -177,8 +182,8 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     )
     p.add_argument(
         "--deps", action="store_true",
-        help="also copy PolybindDeps.cmake and write deps.json (the settings and lock of --root), so that CMake resolves the "
-        "dependencies with no Python; with --check, deps.json is compared with the settings now",
+        help="also copy PolybindDeps.cmake, so that CMake resolves the "
+        "dependencies with no Python; with --check, polybind.lock of --root is compared with the settings now",
     )
     p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory for --deps (default: cwd)")
     p.set_defaults(func=cmd_vendor)

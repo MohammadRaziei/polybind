@@ -348,7 +348,20 @@ def check_lock(deps: Dependencies, lock: Lock) -> tuple[list[str], list[str]]:
                     f"{LOCK_FILE}: [deps.{name}] tag '{entry.tag}' cannot name a pip version "
                     f"(format {dep.tag_format}); a commit id works with fetch only"
                 )
+    if stale_settings(deps, lock):
+        warnings.append(f"{LOCK_FILE}: the recorded settings differ from the declared ones (run `polybind deps record`)")
     return warnings, errors
+
+
+def declared_settings(deps: Dependencies) -> dict[str, dict]:
+    out = export(deps, Lock())["dependencies"]
+    for entry in out.values():
+        del entry["lock"]
+    return out
+
+
+def stale_settings(deps: Dependencies, lock: Lock) -> bool:
+    return bool(lock.settings) and lock.settings != declared_settings(deps)
 
 
 # --------------------------------------------------------------------------- command line
@@ -487,7 +500,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         commit = _read_text(commit_file) if provider == "fetch" and commit_file.is_file() else ""
         entries[name] = LockEntry(_read_text(tag_file), provider, commit or None)
         print(f"{name}: recorded {entries[name].tag} ({provider})")
-    write_lock(lock_path, Lock(entries))
+    write_lock(lock_path, Lock(entries, declared_settings(deps)))
     return 0
 
 

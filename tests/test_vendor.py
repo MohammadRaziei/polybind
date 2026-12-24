@@ -6,10 +6,15 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+import shutil
+import json
 
 import pytest
 
 from polybind import vendor
+from polybind.config import load_config
+from polybind.deps import export, load_dependencies
+from polybind.lock import Lock, read_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HEADERS = ("dispatch.hpp", "nanobind.hpp")
@@ -126,12 +131,10 @@ def test_vendor_deps_copies_the_resolver_and_writes_the_settings_as_json(tmp_pat
     assert out.returncode == 0, out.stderr
     copy = tmp_path / "out" / "polybind"
     assert (copy / "PolybindDeps.cmake").read_bytes() == vendor.RESOLVER[0].read_bytes()
-    import json
-
-    data = json.loads((copy / "deps.json").read_text(encoding="utf-8"))
-    assert data["dependencies"]["fakelib"]["fetch"]["url"] == "file:///nowhere"
+    assert read_lock(root / "polybind.lock").settings["fakelib"]["fetch"]["url"] == "file:///nowhere"
+    assert not (copy / "deps.json").exists()
     stamp = (copy / "VENDORED").read_text(encoding="utf-8")
-    assert "  PolybindDeps.cmake\n" in stamp and "  deps.json\n" in stamp
+    assert "  PolybindDeps.cmake\n" in stamp
 
 
 def test_vendor_without_deps_does_not_copy_the_resolver(tmp_path: Path) -> None:
@@ -146,13 +149,24 @@ def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
     assert vendor.check(tmp_path / "out", root) == []
     (root / "polybind.toml").write_text(DEPS_TOML.replace(">=1,<3", ">=2,<3"), encoding="utf-8")
     problems = vendor.check(tmp_path / "out", root)
-    assert len(problems) == 1 and problems[0].startswith("deps.json: the settings or the lock")
+    assert len(problems) == 1 and problems[0].startswith("polybind.lock:")
     out = _polybind("vendor", "--check", "--deps", "--root", root, tmp_path / "out")
-    assert out.returncode == 1 and "deps.json" in out.stdout
+    assert out.returncode == 1 and "polybind.lock" in out.stdout
 
 
-def test_check_finds_a_missing_snapshot(tmp_path: Path) -> None:
+def test_cmake_reads_the_lock_without_polybind(tmp_path: Path) -> None:
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        pytest.skip("no cmake")
     root = _project(tmp_path / "proj")
     vendor.vendor(tmp_path / "out", root)
-    (tmp_path / "out" / "polybind" / "deps.json").unlink()
-    assert "deps.json: missing" in vendor.check(tmp_path / "out", root)
+    script = tmp_path / "t.cmake"
+    script.write_text(
+        f'include("{vendor.RESOLVER[0].as_posix()}")\n'
+        f'_polybind_deps_lock_json("{(root / "polybind.lock").as_posix()}" json)\n'
+        'message("${json}")\n',
+        encoding="utf-8",
+    )
+    out = subprocess.run([cmake, "-P", str(script)], capture_output=True, text=True, check=True)
+    expected = export(load_dependencies(load_config(root)), Lock())
+    assert json.loads(out.stderr) == expected

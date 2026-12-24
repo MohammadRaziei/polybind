@@ -150,10 +150,9 @@ third_party` exits 1 when a file is missing, was edited, or is not the installed
 the import-time check off for a project (for what links the target; it defines `POLYBIND_LINT=0`).
 
 Native dependencies without Python at configure time: `polybind vendor --deps third_party` also copies
-`PolybindDeps.cmake` and writes `third_party/polybind/deps.json` (the settings and the lock). The project then does
-`include(third_party/polybind/PolybindDeps.cmake)` and `polybind_deps_load(JSON third_party/polybind/deps.json)`; with the
-`fetch` (or `system`) provider no interpreter is needed. Run it again after `polybind deps record` or a change of the
-settings; `polybind vendor --check --deps third_party` exits 1 when `deps.json` is stale.
+`PolybindDeps.cmake` and records the settings in `polybind.lock`. The project then does
+`include(third_party/polybind/PolybindDeps.cmake)` and `polybind_deps_load()`; with no Python or no polybind, it reads
+`polybind.lock`. `polybind vendor --check --deps third_party` exits 1 when the recorded settings are stale.
 
 ---
 
