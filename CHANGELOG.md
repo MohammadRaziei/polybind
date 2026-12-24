@@ -6,6 +6,13 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
+### Changed
+
+- **A configure without Python reads `polybind.lock`.** The resolved settings are recorded there under `[deps.<name>.settings]` (by `polybind deps record` and `polybind vendor --deps`), and `polybind_deps_load()` reads them when there is no Python or no polybind. polybind 0.10 cannot read such a lock.
+- `polybind vendor --deps` no longer writes `deps.json`; `--check --deps` compares the settings in the lock. `polybind_deps_load(JSON <file>)` still reads a JSON file.
+
 ## [0.10.1] - 2026-12-18
 
 ### Fixed

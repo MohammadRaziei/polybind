@@ -885,7 +885,7 @@ function(polybind_deps_record_target)
     endif()
     get_property(_snapshot GLOBAL PROPERTY POLYBIND_DEPS_FROM_SNAPSHOT)
     if(_snapshot)
-        message(STATUS "deps: settings read from the vendored snapshot, so there is no polybind_deps_record target")
+        message(STATUS "deps: settings read without polybind (polybind.lock or a JSON file), so there is no polybind_deps_record target")
         return()
     endif()
     add_custom_target(polybind_deps_record
