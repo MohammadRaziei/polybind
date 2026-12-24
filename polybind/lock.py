@@ -127,18 +127,24 @@ def _restore_nulls(table: dict) -> dict:
     return out
 
 
+def _setting_key(key: str) -> str:
+    """A key of the recorded settings: the CMake reader takes no escapes and no list characters."""
+    if any(c in key for c in '"\\;[]'):
+        raise LockError(f"{LOCK_FILE}: key '{key}' cannot be recorded")
+    return key if _BARE_KEY.match(key) else f'"{key}"'
+
+
 def _render_table(path: str, table: dict) -> list[str]:
     """TOML that the CMake reader also understands: bare keys, one JSON value per line."""
     lines = ["", f"[{path}]"]
     nulls = [k for k, v in table.items() if v is None]
     subtables = []
     for key, value in table.items():
-        if not _BARE_KEY.match(key):
-            raise LockError(f"{LOCK_FILE}: [{path}] key '{key}' cannot be recorded")
+        name = _setting_key(key)
         if isinstance(value, dict):
-            subtables.append((key, value))
+            subtables.append((name, value))
         elif value is not None:
-            lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
+            lines.append(f"{name} = {json.dumps(value, ensure_ascii=False)}")
     if nulls:
         lines.append(f"null_keys = {json.dumps(nulls)}")
     for key, value in subtables:
@@ -164,9 +170,7 @@ def render_lock(lock: Lock) -> str:
         if entry.commit:
             lines.append(f"commit   = {json.dumps(entry.commit)}")
     for name in sorted(lock.settings):
-        if not _BARE_KEY.match(name):
-            raise LockError(f"{LOCK_FILE}: '{name}' cannot be recorded")
-        lines += _render_table(f"deps.{name}.settings", lock.settings[name])
+        lines += _render_table(f"deps.{_setting_key(name)}.settings", lock.settings[name])
     return "\n".join(lines) + "\n"
 
 

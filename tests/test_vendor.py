@@ -154,11 +154,16 @@ def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
     assert out.returncode == 1 and "polybind.lock" in out.stdout
 
 
-def test_cmake_reads_the_lock_without_polybind(tmp_path: Path) -> None:
+@pytest.mark.parametrize("toml", [
+    DEPS_TOML,
+    '[deps."fake.lib"]\nfetch.url = "file:///nowhere"\n',
+    DEPS_TOML + 'fetch.build-options = { "CMAKE_X:BOOL" = "ON" }\n',
+])
+def test_cmake_reads_the_lock_without_polybind(tmp_path: Path, toml: str) -> None:
     cmake = shutil.which("cmake")
     if cmake is None:
         pytest.skip("no cmake")
-    root = _project(tmp_path / "proj")
+    root = _project(tmp_path / "proj", toml)
     vendor.vendor(tmp_path / "out", root)
     script = tmp_path / "t.cmake"
     script.write_text(

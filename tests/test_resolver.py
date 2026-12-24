@@ -704,6 +704,6 @@ def test_vendored_resolver_fetches_without_python(project: Project) -> None:
         f'polybind_deps_load()\n{FETCHLIB}\npolybind_deps_record_target()\n')
     # Not even a broken interpreter is looked at: fetch is forced, and the settings come from polybind.lock.
     out = run_cmake("-S", str(project.src), "-B", str(project.build), "-DPOLYBIND_DEPS_PROVIDER=fetch",
-                    "-DPOLYBIND_DEPS_PYTHON=/nonexistent/python", env={"PYTHONPATH": ""})
+                    "-DPOLYBIND_DEPS_PYTHON=/nonexistent/python", "--log-level=VERBOSE", env={"PYTHONPATH": ""})
     assert "deps: fetchlib 1.0.0 (fetch)" in out.stdout  # the tag of the lock, not the newest
     assert "no polybind_deps_record target" in out.stdout
