@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-25
+
+### Fixed
+
+- **`polybind::own_array`: `std::bad_cast` now and then.** The type of `Array` was registered in a temporary module that nothing held, so while no `Array` was alive the garbage collector could free the type, also in the middle of making one. The module is now kept for the life of the process.
+
 ## [0.11.0] - 2026-12-24
 
 ### Changed

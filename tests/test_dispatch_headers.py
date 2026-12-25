@@ -278,6 +278,9 @@ class TestBehaviour:
     def test_the_memory_of_a_result_belongs_to_the_array(self, request, which) -> None:
         assert self.results(request, which)["new"]["owned_memory"] is True
 
+    def test_the_garbage_collector_does_not_free_the_type_of_array(self, request, which) -> None:
+        assert self.results(request, which)["array_type_under_gc"] == 0
+
     def test_polybind_in_gives_each_class_the_method_of_its_own_kind(self, request, which) -> None:
         c = self.results(request, which)["classes"]
         assert c["methods"] == [True, True, True]  # grow_inplace, times, joined: a method of Box and of Crate

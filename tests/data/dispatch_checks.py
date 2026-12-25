@@ -129,4 +129,19 @@ out["array_with_numpy"] = {
 }
 cols = d.by_columns(np.zeros((2, 3), dtype=np.int32))
 out["by_columns_with_numpy"] = [cols.tolist(), list(cols.strides), cols.numpy().tolist(), np.from_dlpack(cols).tolist(), list(cols.numpy().strides)]
+# the collector must not free the type of Array while one is being made and no other Array is alive (std::bad_cast)
+src_gc = np.arange(6, dtype=np.int32).reshape(2, 3)
+thresholds = gc.get_threshold()
+del raw, as_np, viewed, shared, cols
+failed = 0
+for n in range(1, 400):
+    gc.collect()
+    gc.set_threshold(n, 1, 1)
+    try:
+        d.scaled_raw(src_gc, 1)
+    except RuntimeError:
+        failed += 1
+    finally:
+        gc.set_threshold(*thresholds)
+out["array_type_under_gc"] = failed
 json.dump(out, sys.stdout)
