@@ -1,0 +1,99 @@
+"""``polybind sync``, ``upgrade`` and ``repair`` (spec 16)."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+
+import pytest
+
+from polybind import repair, sync, vendor
+from polybind.errors import PolybindError
+from polybind.lock import read_lock
+
+SETTINGS = '[build-system]\nrequires = ["polybind>=0.1.0",  # keep this comment\n]\n\n[tool.polybind.vendor]\npath = "cmake/vendor"\n'
+
+
+@pytest.fixture(autouse=True)
+def installed(monkeypatch):
+    monkeypatch.setattr(vendor, "_own_version", lambda: "9.0.0")
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(SETTINGS)
+    return tmp_path
+
+
+def copy_of(project):
+    return project / "cmake/vendor/polybind"
+
+
+def test_sync_writes_the_copy_and_the_lock(project):
+    names = sync.sync(project)
+    lock = read_lock(project / "polybind.lock")
+    assert lock.polybind_version == "9.0.0" and sorted(lock.vendor_files) == names
+    assert sync.check(project) == []
+
+
+def test_a_file_changed_by_hand_is_kept(project):
+    sync.sync(project)
+    (copy_of(project) / "dispatch.hpp").write_text("mine")
+    assert any("dispatch.hpp" in p for p in sync.check(project))
+    with pytest.raises(PolybindError, match="changed by hand"):
+        sync.sync(project)
+    assert (copy_of(project) / "dispatch.hpp").read_text() == "mine"
+    sync.sync(project, force=True)
+    assert sync.check(project) == []
+
+
+def test_an_old_vendored_copy_is_taken_over(project):
+    vendor.vendor(project / "cmake/vendor")
+    sync.sync(project)
+    assert not (copy_of(project) / vendor.STAMP).exists()
+
+
+def test_upgrade_edits_only_the_version(project):
+    (project / "requirements-dev.txt").write_bytes(b"polybind>=0.1.0\r\nother>=1\r\n")
+    assert sync.upgrade(project, dry_run=True) and "0.1.0" in (project / "pyproject.toml").read_text()
+    sync.upgrade(project)
+    assert (project / "pyproject.toml").read_text() == SETTINGS.replace("0.1.0", "9.0.0")
+    assert (project / "requirements-dev.txt").read_bytes() == b"polybind>=9.0.0\r\nother>=1\r\n"
+
+
+def test_upgrade_does_not_downgrade(project):
+    (project / "pyproject.toml").write_text(SETTINGS.replace("0.1.0", "10.0"))
+    with pytest.raises(PolybindError, match="newer than the installed"):
+        sync.upgrade(project)
+
+
+def test_the_path_stays_inside_the_project(project):
+    (project / "pyproject.toml").write_text(SETTINGS.replace("cmake/vendor", "../out"))
+    with pytest.raises(PolybindError, match="inside the project"):
+        sync.sync(project)
+
+
+def wheel(tmp_path, platform, report):
+    path = tmp_path / f"demo-1.0-cp39-cp39-{platform}.whl"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("demo/polybind_runtime/bundle.json", json.dumps(report))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("platform", "library", "tool", "excluded"),
+    [
+        ("win_amd64", "httpp.dll", "delvewheel", "httpp.dll"),
+        ("manylinux_2_28_x86_64", "liburlparser.so.2", "auditwheel", "liburlparser.so.2"),
+        ("macosx_11_0_arm64", "libhttpp.0.dylib", "delocate-wheel", "libhttpp"),
+    ],
+)
+def test_repair_leaves_out_the_runtime_libraries(tmp_path, platform, library, tool, excluded):
+    path = wheel(tmp_path, platform, {"runtime_libraries": [library]})
+    call = repair.command(path, tmp_path, repair.runtime_libraries(path), [])
+    assert call[0] == tool and call[call.index("--exclude") + 1] == excluded and call[-1] == str(path)
+
+
+def test_repair_needs_the_recorded_names(tmp_path):
+    with pytest.raises(PolybindError, match="older polybind"):
+        repair.runtime_libraries(wheel(tmp_path, "win32", {}))

@@ -500,7 +500,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         commit = _read_text(commit_file) if provider == "fetch" and commit_file.is_file() else ""
         entries[name] = LockEntry(_read_text(tag_file), provider, commit or None)
         print(f"{name}: recorded {entries[name].tag} ({provider})")
-    write_lock(lock_path, Lock(entries, declared_settings(deps)))
+    write_lock(lock_path, Lock(entries, declared_settings(deps), lock.polybind_version, lock.vendor_files))
     return 0
 
 

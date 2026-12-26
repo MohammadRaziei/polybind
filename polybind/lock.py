@@ -33,7 +33,7 @@ _VERSION = re.compile(r"^[0-9]+(\.[0-9A-Za-z]+)*$")
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _ENTRY_KEYS = {"tag", "provider", "commit"}
 
-HEADER = "# polybind.lock: written by `polybind deps record`. Do not edit by hand.\n"
+HEADER = "# polybind.lock: written by polybind (`sync`, `upgrade`, `deps record`). Do not edit by hand.\n"
 
 
 class LockError(ConfigError):
@@ -52,6 +52,9 @@ class Lock:
     entries: dict[str, LockEntry] = field(default_factory=dict)
     # name -> the resolved settings, so that CMake can fetch with no Python
     settings: dict[str, dict] = field(default_factory=dict)
+    # written by `polybind sync`: who wrote the vendored copy, and the sha256 of each of its files
+    polybind_version: str | None = None
+    vendor_files: dict[str, str] = field(default_factory=dict)
 
 
 def _unknown(kind: str, name: str, allowed: set[str], origin: str) -> LockError:
@@ -99,8 +102,8 @@ def read_lock(path: Path) -> Lock:
     data = read_toml(path)
     origin = str(path)
     for key in data:
-        if key not in ("schema", "deps"):
-            raise _unknown("section", key, {"schema", "deps"}, origin)
+        if key not in ("schema", "deps", "polybind", "vendor"):
+            raise _unknown("section", key, {"schema", "deps", "polybind", "vendor"}, origin)
     schema = data.get("schema")
     if isinstance(schema, bool) or schema != SCHEMA_VERSION:
         raise LockError(f"{origin}: schema must be {SCHEMA_VERSION}")
@@ -108,6 +111,12 @@ def read_lock(path: Path) -> Lock:
     if not isinstance(deps, dict):
         raise LockError(f"{origin}: [deps] must be a table")
     lock = Lock()
+    tool, vendored = data.get("polybind", {}), data.get("vendor", {})
+    files = vendored.get("files", {}) if isinstance(vendored, dict) else None
+    if not isinstance(tool, dict) or not isinstance(files, dict) or not all(isinstance(v, str) for v in files.values()):
+        raise LockError(f"{origin}: [polybind] and [vendor.files] must be tables of strings")
+    lock.polybind_version = tool.get("version")
+    lock.vendor_files = dict(files)
     for name, body in deps.items():
         if isinstance(body, dict) and "settings" in body:
             body = dict(body)
@@ -158,6 +167,11 @@ def _key(name: str) -> str:
 
 def render_lock(lock: Lock) -> str:
     lines = [HEADER.rstrip("\n"), "", f"schema = {SCHEMA_VERSION}"]
+    if lock.polybind_version:
+        lines += ["", "[polybind]", f"version = {json.dumps(lock.polybind_version)}"]
+    if lock.vendor_files:
+        lines += ["", "[vendor.files]"]
+        lines += [f"{json.dumps(name)} = {json.dumps(digest)}" for name, digest in sorted(lock.vendor_files.items())]
     for name in sorted(lock.entries):
         entry = lock.entries[name]
         validate_entry(

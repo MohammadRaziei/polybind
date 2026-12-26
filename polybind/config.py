@@ -51,6 +51,7 @@ SCHEMA: dict[str, set[str] | None] = {
     "wrap": None,
     "deps": None,
     "optional-deps": None,
+    "vendor": {"path", "deps"},
 }
 
 
@@ -145,6 +146,9 @@ def validate(data: dict[str, Any], origin: str) -> None:
                 raise unknown_key("key", f"{section}.{key}", {f"{section}.{k}" for k in allowed}, origin)
             if section == "version" and key == "sync":
                 _validate_sync(value, origin)
+            elif section == "vendor" and key == "deps":
+                if not isinstance(value, bool):
+                    raise ConfigError(f"{origin}: vendor.deps must be true or false")
             elif not isinstance(value, str):
                 raise ConfigError(f"{origin}: {section}.{key} must be a string")
 

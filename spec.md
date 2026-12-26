@@ -475,3 +475,23 @@ A C++ library has a template or an overload for each kind of data it handles, an
 **Measured** (nanobind 3.1, one call, this machine): a function with three overloads costs 62 ns for the first kind, 224 ns for the second and 348 ns for the third, against 201 ns for one overload; a real image operation is 22 us (64 x 64) to 8 ms (1920 x 1080). This was measured on a toy module with plain nanobind overloads, not on the helper itself.
 
 **Open.** pybind11 and CPython backends; `POLYBIND_LINT` and the dispatch options as settings of `polybind.toml`, passed by the CMake resolver (the plugin of section 7.2 cannot set `cmake.define`: scikit-build-core 1.1.2 has no hook for it); an exemption mark for one function with a legitimate odd name.
+
+## 16. `sync`, `upgrade` and `repair` **[done]**
+
+What is wanted is written by hand, what was done is written by the tool.
+
+```toml
+[tool.polybind.vendor]   # [vendor] in polybind.toml
+path = "cmake/vendor"    # inside the project
+deps = true              # PolybindDeps.cmake too
+```
+
+`polybind.lock` gets `[polybind] version` and `[vendor.files]`, one `"name" = "sha256:..."` per vendored file. It replaces the
+`VENDORED` stamp; a stamp that is there is read once and removed. `polybind vendor DIR` works as before, without settings.
+
+- `polybind sync` writes the copy and the lock. `--check` writes nothing and exits 1 on a difference. A file that is neither what
+  the lock records nor what would be written is left alone, and only `--force` overwrites it. Only recorded files are removed.
+- `polybind upgrade` raises `polybind>=`, `==` and `~=` in `pyproject.toml` and `requirements*.txt` to the installed version,
+  editing the number only, then syncs. It never installs or downgrades polybind. `--dry-run` writes nothing.
+- `polybind repair -w DIR WHEEL` calls auditwheel, delocate-wheel or delvewheel (extra `polybind[repair]`), excluding the
+  `runtime_libraries` that the build recorded in `bundle.json`. This does not replace those tools (see the non-goals).

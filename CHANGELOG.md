@@ -6,6 +6,13 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
+### Added
+
+- `polybind sync` and `polybind upgrade`, with `[tool.polybind.vendor]` for what is wanted and `polybind.lock` for what was written (version and sha256 of every file). The lock replaces the `VENDORED` stamp.
+- `polybind repair` and the extra `polybind[repair]`: the wheel repair tool of the platform, without the run-time libraries, whose names the build now records in `bundle.json`.
+
 ## [0.11.1] - 2026-12-25
 
 ### Fixed
