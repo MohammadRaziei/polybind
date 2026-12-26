@@ -165,15 +165,25 @@ def upgrade(root: Path, force: bool = False, dry_run: bool = False) -> list[str]
     return done
 
 
+def is_synced_copy(root: Path, directory: Path) -> bool:
+    """Whether ``directory/polybind`` is the copy that ``polybind sync`` keeps for this project."""
+    return bool(_lock(root).vendor_files) and _settings(root)[0].resolve() == (directory / "polybind").resolve()
+
+
+def report(root: Path) -> int:
+    """``sync --check``; also what ``vendor --check`` does with a copy that ``sync`` keeps."""
+    problems = check(root)
+    for problem in problems:
+        print(f"polybind sync: {problem}")
+    if not problems:
+        print(f"in sync with polybind {vendor._own_version()}")
+    return 1 if problems else 0
+
+
 def cmd_sync(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     if args.check:
-        problems = check(root)
-        for problem in problems:
-            print(f"polybind sync: {problem}")
-        if not problems:
-            print(f"in sync with polybind {vendor._own_version()}")
-        return 1 if problems else 0
+        return report(root)
     print(f"polybind {vendor._own_version()}: synced {', '.join(sync(root, args.force))}")
     return 0
 

@@ -156,6 +156,30 @@ Native dependencies without Python at configure time: `polybind vendor --deps th
 
 ---
 
+## Keeping a project up to date
+
+```toml
+[tool.polybind.vendor]   # [vendor] in polybind.toml
+path = "cmake/vendor"
+deps = true
+```
+
+```bash
+polybind sync              # write the vendored copy; its version and hashes go to polybind.lock
+polybind sync --check      # for CI: exit 1 if something differs
+polybind upgrade           # raise `polybind>=` to the installed version, then sync (--dry-run to look)
+polybind deps add fmt --no-python --git https://github.com/fmtlib/fmt.git --target fmt::fmt
+polybind deps remove fmt
+polybind repair -w dist wheel.whl   # auditwheel, delocate or delvewheel without the run-time libraries
+```
+
+`repair` needs `pip install "polybind[repair]"`. In cibuildwheel:
+
+```toml
+before-build = 'pip install "polybind[repair]"'
+repair-wheel-command = "polybind repair -w {dest_dir} {wheel}"
+```
+
 ## Naming convention
 
 polybind recognises class names using **double-underscore separators** and

@@ -6,17 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
-## [0.13.0] - 2026-12-26
-
-### Added
-
-- `polybind deps add` and `polybind deps remove`: declare or delete one dependency without touching the rest of the settings file.
-
 ## [0.12.0] - 2026-12-26
 
 ### Added
 
-- `polybind sync` and `polybind upgrade`, with `[tool.polybind.vendor]` for what is wanted and `polybind.lock` for what was written (version and sha256 of every file). The lock replaces the `VENDORED` stamp.
+- `polybind sync` and `polybind upgrade`, with `[tool.polybind.vendor]` for what is wanted and `polybind.lock` for what was written (version and sha256 of every file). The lock replaces the `VENDORED` stamp; `polybind vendor --check` still works on such a copy. Change a CI step that reads the version from `VENDORED` to read `[polybind] version` in the lock.
+- `polybind deps add` and `polybind deps remove`: declare or delete one dependency without touching the rest of the settings file.
 - `polybind repair` and the extra `polybind[repair]`: the wheel repair tool of the platform, without the run-time libraries, whose names the build now records in `bundle.json`.
 
 ## [0.11.1] - 2026-12-25

@@ -97,3 +97,13 @@ def test_repair_leaves_out_the_runtime_libraries(tmp_path, platform, library, to
 def test_repair_needs_the_recorded_names(tmp_path):
     with pytest.raises(PolybindError, match="older polybind"):
         repair.runtime_libraries(wheel(tmp_path, "win32", {}))
+
+
+def test_the_old_vendor_check_still_works_on_a_synced_copy(project, monkeypatch):
+    from polybind.cli import main
+
+    sync.sync(project)
+    monkeypatch.chdir(project)
+    assert main(["vendor", "--check", "cmake/vendor"]) == 0
+    (copy_of(project) / "dispatch.hpp").write_text("mine")
+    assert main(["vendor", "--check", "cmake/vendor"]) == 1

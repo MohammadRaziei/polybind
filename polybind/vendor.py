@@ -148,6 +148,11 @@ def check(directory: Path, deps_root: Path | None = None) -> list[str]:
 
 def cmd_vendor(args: argparse.Namespace) -> int:
     deps_root = args.root if args.deps else None
+    if args.check and not (args.directory / "polybind" / STAMP).is_file():
+        from polybind import sync  # noqa: PLC0415 (sync needs this module)
+
+        if sync.is_synced_copy(args.root.resolve(), args.directory):
+            return sync.report(args.root.resolve())
     if args.check:
         problems = check(args.directory, deps_root)
         if problems:
