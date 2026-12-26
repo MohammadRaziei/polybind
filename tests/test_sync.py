@@ -107,3 +107,11 @@ def test_the_old_vendor_check_still_works_on_a_synced_copy(project, monkeypatch)
     assert main(["vendor", "--check", "cmake/vendor"]) == 0
     (copy_of(project) / "dispatch.hpp").write_text("mine")
     assert main(["vendor", "--check", "cmake/vendor"]) == 1
+
+
+@pytest.mark.parametrize(("arch", "required"), [("universal2", "x86_64,arm64"), ("x86_64", "x86_64"), ("arm64", "arm64")])
+def test_repair_knows_the_architectures_of_a_mac_wheel(tmp_path, arch, required):
+    path = wheel(tmp_path, f"macosx_10_15_{arch}", {"runtime_libraries": []})
+    call = repair.command(path, tmp_path, [], [])
+    assert call[call.index("--require-archs") + 1] == required
+    assert "--require-archs" not in repair.command(path, tmp_path, [], ["--require-archs=arm64"])

@@ -6,6 +6,16 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-27
+
+### Fixed
+
+- A CMake configure with an installed polybind older than the one that wrote `polybind.lock` failed (`unknown section 'vendor'`); it now reads the lock.
+
+### Changed
+
+- `polybind repair` asks delocate for the architectures of the wheel by itself, so one `repair-wheel-command` serves all systems.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

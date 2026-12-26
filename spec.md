@@ -494,7 +494,7 @@ deps = true              # PolybindDeps.cmake too
 - `polybind upgrade` raises `polybind>=`, `==` and `~=` in `pyproject.toml` and `requirements*.txt` to the installed version,
   editing the number only, then syncs. It never installs or downgrades polybind. `--dry-run` writes nothing.
 - `polybind repair -w DIR WHEEL` calls auditwheel, delocate-wheel or delvewheel (extra `polybind[repair]`), excluding the
-  `runtime_libraries` that the build recorded in `bundle.json`. This does not replace those tools (see the non-goals).
+  `runtime_libraries` that the build recorded in `bundle.json`. On macOS it also passes `--require-archs` for the architecture in the wheel's name. A configure with a polybind older than `[polybind] version` in the lock reads the lock instead. This does not replace those tools (see the non-goals).
 
 ## 17. `deps add` and `deps remove` **[done]**
 

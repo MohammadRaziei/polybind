@@ -17,6 +17,8 @@ from pathlib import Path
 
 from polybind.errors import PolybindError
 
+_MACOS_ARCHS = {"universal2": "x86_64,arm64", "x86_64": "x86_64", "arm64": "arm64"}
+
 
 def runtime_libraries(wheel: Path) -> list[str]:
     try:
@@ -42,6 +44,10 @@ def command(wheel: Path, destination: Path, libraries: list[str], extra: list[st
         args += ["-w", str(destination)]
     elif platform.startswith("macosx"):
         tool, args = "delocate-wheel", ["--ignore-missing-dependencies"]
+        # every architecture that the file name promises must really be in the libraries
+        archs = next((a for end, a in _MACOS_ARCHS.items() if platform.endswith(end)), None)
+        if archs and not any(a.startswith("--require-archs") for a in extra):
+            args += ["--require-archs", archs]
         for name in libraries:
             args += ["--exclude", name.split(".")[0]]  # a part of the path: libhttpp.0.dylib -> libhttpp
         args += ["-w", str(destination)]
