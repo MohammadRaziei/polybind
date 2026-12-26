@@ -495,3 +495,11 @@ deps = true              # PolybindDeps.cmake too
   editing the number only, then syncs. It never installs or downgrades polybind. `--dry-run` writes nothing.
 - `polybind repair -w DIR WHEEL` calls auditwheel, delocate-wheel or delvewheel (extra `polybind[repair]`), excluding the
   `runtime_libraries` that the build recorded in `bundle.json`. This does not replace those tools (see the non-goals).
+
+## 17. `deps add` and `deps remove` **[done]**
+
+`polybind deps add NAME --target T [--version SPEC] [--git URL] [--runtime] [--group G]` writes one table into `polybind.toml`
+when there is one, else into `[tool.polybind]` of `pyproject.toml`; `deps remove NAME` deletes it, and its record in the lock.
+Nothing else in the file changes. The result is parsed, validated and compared with what was meant before it is written.
+Targets are never guessed: without `--target` the command fails and lists those that an installed package declares.
+`add` installs nothing. Not done yet: a package that declares its own targets, git URL and run-time need.

@@ -528,6 +528,9 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         p.set_defaults(func=_run, handler=handler)
         return p
 
+    from polybind import edit  # noqa: PLC0415 (edit needs this module)
+
+    edit.add_commands(add)
     add("validate", "check settings, dependencies and the lock", cmd_validate)
     p = add("list", "the dependencies with every default filled in", cmd_list)
     p.add_argument("--json", action="store_true", help="machine readable")

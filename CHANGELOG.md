@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
+### Added
+
+- `polybind deps add` and `polybind deps remove`: declare or delete one dependency without touching the rest of the settings file.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added
