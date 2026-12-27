@@ -506,7 +506,7 @@ Targets are never guessed: without `--target` the command fails and lists those 
 
 ## 16. `polybind init` **[done]**, run on Linux only
 
-`polybind init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch]`, for a project that has a `pyproject.toml`. It only inserts text, and refuses a layout it cannot edit safely.
+`polybind init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
 
 - `polybind>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `deps = true`); a commented `[deps.mylib]` template.
 - Version: only in a header, it becomes dynamic (scikit-build-core or hatchling). Only in `pyproject.toml`: left there. Both and equal: reported. Both and different: an error, nothing is written.

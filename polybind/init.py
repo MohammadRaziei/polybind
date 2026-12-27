@@ -3,8 +3,9 @@ polybind.init
 ~~~~~~~~~~~~~
 ``polybind init``: adopt polybind in a project that already has a ``pyproject.toml`` (and usually CMake).
 
+A project that has ``vendor.path`` is initialised already: ``--add-missing`` adds what is not there.
 Only text is added; what is written by hand is never changed. Where a setting already exists, the suggestion is put
-beside it as a comment. CMake files are not edited: the lines to add are printed. Running it twice adds nothing.
+beside it as a comment. CMake files are not edited: the lines to add are printed.
 """
 
 from __future__ import annotations
@@ -238,7 +239,10 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
     requires = data.get("build-system", {}).get("requires")
     if requires is None:
         notes.append(f'no [build-system] requires: choose a build backend and add "{requirement}" to it')
-    elif not any(_POLYBIND.match(item) for item in requires) and not doc.add_item("build-system", "requires", requirement):
+    elif old := [item for item in requires if _POLYBIND.match(item)]:
+        if requirement not in (item.replace(" ", "") for item in old):
+            notes.append(f"[build-system] asks for {old[0]!r}, installed is {vendor._own_version()}: see polybind upgrade")
+    elif not doc.add_item("build-system", "requires", requirement):
         notes.append(f'add "{requirement}" to [build-system] requires')
 
     _version(root, doc, data, notes)
@@ -279,7 +283,16 @@ def _cmake_lines(path: str, deps: bool, dispatch: bool) -> list[str]:
 
 def cmd_init(args: argparse.Namespace) -> int:
     root = args.root.resolve()
-    changes, notes = plan(root, not args.no_deps)
+    config = load_config(root)
+    path = config.get("vendor", "path")
+    if path is not None and not args.add_missing:
+        raise PolybindError(f"already initialised (vendor.path = '{path}'): use polybind sync or polybind upgrade, "
+                            "or polybind init --add-missing to add what is not there")
+    deps = bool(config.get("vendor", "deps", False)) if path is not None else not args.no_deps
+    changes, notes = plan(root, deps)
+    # before anything is written: a vendored file that was changed by hand stops the whole command
+    target = root / (path or "cmake/vendor") / "polybind"
+    sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
     for path, text in changes.items():
         if not args.dry_run:
             path.write_bytes(text.encode("utf-8"))
@@ -288,9 +301,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"synced {', '.join(sync.sync(root))}")
     for note in notes:
         print(f"note: {note}")
-    config = load_config(root)
-    path = config.get("vendor", "path", "cmake/vendor")
-    lines = _cmake_lines(path, bool(config.get("vendor", "deps", not args.no_deps)), not args.no_dispatch)
+    lines = _cmake_lines(path or "cmake/vendor", deps, not args.no_dispatch)
     if lines:
         print("\nAdd to CMakeLists.txt (it is not edited for you):\n  " + "\n  ".join(lines))
     return 0
@@ -301,6 +312,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     text = "add polybind to an existing project (settings, version, cibuildwheel, vendored copy)"
     p = subs.add_parser("init", help=text, description=text)
     p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
+    p.add_argument("--add-missing", action="store_true", help="for an initialised project: add what is not there")
     p.add_argument("--dry-run", action="store_true", help="write nothing: say what would change")
     p.add_argument("--no-deps", action="store_true", help="no native dependency resolver, no template for one")
     p.add_argument("--no-dispatch", action="store_true", help="do not print the CMake lines of the C++ dispatch helpers")

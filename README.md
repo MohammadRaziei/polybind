@@ -214,7 +214,7 @@ pip install polybind
 
 ```console
 $ polybind init --dry-run   # what would change
-$ polybind init             # [--no-deps] [--no-dispatch] [--root DIR]
+$ polybind init             # [--add-missing] [--no-deps] [--no-dispatch] [--root DIR]
 ```
 
 It adds to `pyproject.toml` (or `polybind.toml`), never changing what you wrote; where `before-build` or

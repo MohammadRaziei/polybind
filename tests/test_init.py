@@ -41,7 +41,7 @@ def test_adds_everything_and_the_second_run_adds_nothing(tmp_path: Path) -> None
     assert "polybind[repair]>=" in data["tool"]["cibuildwheel"]["before-build"]
     assert b"# [tool.polybind.deps.mylib]" in first
     assert (tmp_path / "cmake/vendor/polybind/PolybindDeps.cmake").is_file()
-    assert _init(tmp_path) == 0
+    assert _init(tmp_path, "--add-missing") == 0
     assert (tmp_path / "pyproject.toml").read_bytes() == first
     assert main(["sync", "--check", "--root", str(tmp_path)]) == 0
 
@@ -59,7 +59,7 @@ def test_existing_commands_are_kept_and_the_suggestion_is_a_comment(tmp_path: Pa
     assert "# before-build = 'make deps && pip install \"polybind[repair]>=" in text
     windows = text.split("[tool.cibuildwheel.windows]")[1]
     assert '# repair-wheel-command = "polybind repair' in windows.split("\nrepair-wheel-command")[0]
-    assert _init(tmp_path) == 0
+    assert _init(tmp_path, "--add-missing") == 0
     assert (tmp_path / "pyproject.toml").read_text() == text
 
 
@@ -163,3 +163,41 @@ def test_repair_reads_the_settings_of_the_current_directory(tmp_path: Path, monk
     monkeypatch.chdir(tmp_path)
     with pytest.raises(PolybindError, match="run-time dependency"):
         runtime_libraries(_bare_wheel(tmp_path))
+
+
+def _without_template(root: Path) -> str:
+    text = (root / "pyproject.toml").read_text().split("\n# polybind init: a native")[0] + "\n"
+    (root / "pyproject.toml").write_text(text)
+    return text
+
+
+def test_an_initialised_project_is_left_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _init(_project(tmp_path)) == 0
+    text = _without_template(tmp_path)
+    assert _init(tmp_path) == 2
+    assert "--add-missing" in capsys.readouterr().err
+    assert (tmp_path / "pyproject.toml").read_text() == text
+    assert _init(tmp_path, "--add-missing") == 0
+    assert "deps.mylib" in (tmp_path / "pyproject.toml").read_text()
+
+
+def test_add_missing_follows_the_deps_setting(tmp_path: Path) -> None:
+    assert _init(_project(tmp_path), "--no-deps") == 0
+    assert _init(tmp_path, "--add-missing") == 0
+    assert "deps.mylib" not in (tmp_path / "pyproject.toml").read_text()
+
+
+def test_an_edited_vendored_file_stops_before_anything_is_written(tmp_path: Path) -> None:
+    assert _init(_project(tmp_path)) == 0
+    text = _without_template(tmp_path)
+    header = tmp_path / "cmake/vendor/polybind/dispatch.hpp"
+    header.write_text(header.read_text() + "// mine\n")
+    assert _init(tmp_path, "--add-missing") == 2
+    assert (tmp_path / "pyproject.toml").read_text() == text
+
+
+def test_an_older_requirement_points_to_upgrade(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    build = BUILD.replace('"scikit-build-core"', '"scikit-build-core", "polybind>=0.1"')
+    assert _init(_project(tmp_path, build + PROJECT)) == 0
+    assert "see polybind upgrade" in capsys.readouterr().out
+    assert read_toml(tmp_path / "pyproject.toml")["build-system"]["requires"][1] == "polybind>=0.1"
