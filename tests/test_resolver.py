@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -72,7 +73,9 @@ def make_wheel(
     if cli:
         files[f"{name}/__main__.py"] = MAIN.replace('"@VERSION@"', repr(reported or version))
     if script:
-        files[f"{dist[:-10]}.data/scripts/{script}"] = f"#!python\nprint({(reported or version)!r})\n"
+        # an entry point, not a file in .data/scripts: the installer makes an .exe of it on Windows
+        files[f"{name}/_script.py"] = f"def main():\n    print({(reported or version)!r})\n"
+        files[f"{dist}/entry_points.txt"] = f"[console_scripts]\n{script} = {name}._script:main\n"
     record = ""
     for path, text in files.items():
         digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=").decode()
@@ -83,8 +86,6 @@ def make_wheel(
     with zipfile.ZipFile(wheel, "w") as archive:
         for path, text in files.items():
             info = zipfile.ZipInfo(path, date_time=(2020, 1, 1, 0, 0, 0))
-            if ".data/scripts/" in path:
-                info.external_attr = 0o100755 << 16  # like a real wheel: regular file, executable (pip --target needs both bits; uv sets +x itself)
             archive.writestr(info, text)
     return wheel
 
@@ -173,7 +174,8 @@ FAKELIB = '[deps.fakelib]\nversion-spec = ">=2,<3"\npython = {}\n'
 
 
 def satisfies(version: str, spec: str) -> bool | None:
-    script = Path(os.environ.get("TMPDIR", "/tmp")) / "polybind_satisfies.cmake"
+    directory = tempfile.TemporaryDirectory()
+    script = Path(directory.name) / "satisfies.cmake"
     script.write_text(
         f'include("{CMAKE_DIR.as_posix()}/PolybindDeps.cmake")\n'
         'polybind_version_satisfies("${V}" "${S}" R)\nmessage("RESULT=${R}")\n'

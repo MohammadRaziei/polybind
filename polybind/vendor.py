@@ -218,7 +218,8 @@ def cmd_vendor(args: argparse.Namespace) -> int:
         print(f"{args.directory / 'polybind'}: up to date with polybind {_own_version()}")
         return 0
     if not args.no_save:
-        root, directory = args.root.resolve(), args.directory.resolve()
+        # absolute() first: before 3.10, resolve() leaves a relative path that does not exist yet relative on Windows
+        root, directory = args.root.absolute().resolve(), args.directory.absolute().resolve()
         if directory == root or root in directory.parents:
             _vendor_and_save(root, directory, args.deps, args.force)
             return 0

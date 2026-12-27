@@ -327,7 +327,7 @@ def _sync_text(root: Path, file: str) -> str:
 
 
 def _sync_matches(target: SyncTarget, text: str) -> list[re.Match[str]]:
-    found = list(target.regex.finditer(text))
+    found = list(target.regex.finditer(text.replace("\r\n", "\n")))  # so that `$` works in a CRLF file
     if len(found) != target.expect:
         raise VersionError(
             f"{target.file}: the regex {target.regex.pattern!r} matched {len(found)} time(s), "
@@ -341,6 +341,17 @@ def _sync_matches(target: SyncTarget, text: str) -> list[re.Match[str]]:
     return found
 
 
+def _span_in(text: str, match: re.Match[str]) -> tuple[int, int]:
+    """The span of the version of ``match``, which was found with LF line ends, in ``text`` as it is."""
+    start, end = match.span("version")
+    for found in re.finditer("\r\n", text):
+        if found.start() < start:  # one "\r" more before the version
+            start, end = start + 1, end + 1
+        elif found.start() < end:
+            end += 1
+    return start, end
+
+
 def plan_sync(root: Path, targets: list[SyncTarget], version: Version) -> dict[Path, str]:
     """The new text of every file that has to change. Nothing is written, so a failing table changes no file."""
     texts: dict[Path, str] = {}
@@ -351,7 +362,7 @@ def plan_sync(root: Path, targets: list[SyncTarget], version: Version) -> dict[P
             original[path] = texts[path] = _sync_text(root, target.file)
         text = texts[path]
         for match in reversed(_sync_matches(target, text)):
-            start, end = match.span("version")
+            start, end = _span_in(text, match)
             text = text[:start] + str(version) + text[end:]
         texts[path] = text
     return {path: text for path, text in texts.items() if text != original[path]}

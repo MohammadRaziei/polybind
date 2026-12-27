@@ -70,12 +70,22 @@ PYPROJECT = '[project]\nname = "ctoon"\ndynamic = ["version"]\n' + SETTINGS
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     (tmp_path / "include").mkdir()
-    (tmp_path / "include" / "ctoon.h").write_text(HEADER)
-    (tmp_path / "Cargo.toml").write_text(CARGO)
-    (tmp_path / "build.zig.zon").write_text(ZON)
-    (tmp_path / "README.md").write_text(README)
-    (tmp_path / "pyproject.toml").write_text(PYPROJECT)
+    _put(tmp_path / "include" / "ctoon.h").write(HEADER)
+    _put(tmp_path / "Cargo.toml").write(CARGO)
+    _put(tmp_path / "build.zig.zon").write(ZON)
+    _put(tmp_path / "README.md").write(README)
+    _put(tmp_path / "pyproject.toml").write(PYPROJECT)
     return tmp_path
+
+
+class _put:
+    """Write with LF line ends on every system: the tests compare bytes."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def write(self, content: str) -> None:
+        self.path.write_bytes(content.encode())
 
 
 def run(root: Path, *args: str) -> int:
@@ -87,7 +97,7 @@ def text(root: Path, name: str) -> str:
 
 
 def test_sync_writes_only_the_version_text(project: Path) -> None:
-    (project / "include" / "ctoon.h").write_text(HEADER.replace("MINOR 9", "MINOR 10"))
+    _put(project / "include" / "ctoon.h").write(HEADER.replace("MINOR 9", "MINOR 10"))
     assert run(project, "sync") == 0
     assert text(project, "Cargo.toml") == CARGO.replace('version = "0.9.0"', 'version = "0.10.0"', 1)
     assert text(project, "build.zig.zon") == ZON.replace("0.9.0", "0.10.0", 1)
@@ -124,7 +134,7 @@ def test_line_endings_survive(project: Path) -> None:
 
 
 def test_a_regex_that_does_not_match_changes_no_file(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (project / "README.md").write_text(README.replace("GIT_TAG v0.9.0", "GIT_TAG main"))
+    _put(project / "README.md").write(README.replace("GIT_TAG v0.9.0", "GIT_TAG main"))
     assert run(project, "minor", "+") == 2
     assert "README.md" in capsys.readouterr().err
     assert text(project, "include/ctoon.h") == HEADER  # the source too: planned first
@@ -138,12 +148,12 @@ def test_missing_file_is_an_error(project: Path, capsys: pytest.CaptureFixture[s
 
 
 def test_expect_counts_matches(project: Path) -> None:
-    (project / "pyproject.toml").write_text(
+    _put(project / "pyproject.toml").write(
         PYPROJECT + '\n[[tool.polybind.version.sync]]\nfile = "README.md"\n'
         "regex = '(?P<version>0\\.9\\.0)'\nexpect = 3\n"
     )
     assert run(project, "sync") == 2  # README.md holds 0.9.0 twice, 3 are expected
-    (project / "pyproject.toml").write_text(
+    _put(project / "pyproject.toml").write(
         '[project]\nname = "x"\ndynamic = ["version"]\n[[tool.polybind.version.sync]]\n'
         'file = "README.md"\nregex = \'(?P<version>0\\.9\\.0)\'\nexpect = 2\n'
     )
@@ -152,7 +162,7 @@ def test_expect_counts_matches(project: Path) -> None:
 
 
 def test_check_reports_each_file_that_differs(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (project / "Cargo.toml").write_text(CARGO.replace("0.9.0", "0.8.0", 1))
+    _put(project / "Cargo.toml").write(CARGO.replace("0.9.0", "0.8.0", 1))
     assert run(project, "check") == 1
     err = capsys.readouterr().err
     assert "Cargo.toml: 0.8.0 (expected 0.9.0)" in err and "build.zig.zon" not in err
@@ -160,14 +170,14 @@ def test_check_reports_each_file_that_differs(project: Path, capsys: pytest.Capt
 
 def test_sync_without_settings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "include").mkdir()
-    (tmp_path / "include" / "ctoon.h").write_text(HEADER)
+    _put(tmp_path / "include" / "ctoon.h").write(HEADER)
     assert run(tmp_path, "sync") == 0
     assert "no [[version.sync]]" in capsys.readouterr().out
 
 
 def test_settings_in_polybind_toml(project: Path) -> None:
-    (project / "pyproject.toml").write_text('[project]\nname = "x"\n')
-    (project / "polybind.toml").write_text(
+    _put(project / "pyproject.toml").write('[project]\nname = "x"\n')
+    _put(project / "polybind.toml").write(
         '[[version.sync]]\nfile = "Cargo.toml"\nregex = \'(?m)^version = "(?P<version>[^"]*)"\'\n'
     )
     assert run(project, "patch", "+") == 0
@@ -188,13 +198,13 @@ def test_settings_in_polybind_toml(project: Path) -> None:
     ],
 )
 def test_bad_tables(tmp_path: Path, table: str, message: str) -> None:
-    (tmp_path / "polybind.toml").write_text(f"[[version.sync]]\n{table}\n")
+    _put(tmp_path / "polybind.toml").write(f"[[version.sync]]\n{table}\n")
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path)
 
 
 def test_sync_must_be_an_array_of_tables(tmp_path: Path) -> None:
-    (tmp_path / "polybind.toml").write_text('[version]\nsync = "Cargo.toml"\n')
+    _put(tmp_path / "polybind.toml").write('[version]\nsync = "Cargo.toml"\n')
     with pytest.raises(ConfigError, match="array of tables"):
         load_config(tmp_path)
 
@@ -219,7 +229,7 @@ def git(root: Path, *args: str) -> str:
 
 
 def test_tag_create_commits_the_sync_files_and_nothing_else(git_project: Path) -> None:
-    (git_project / "other.txt").write_text("x")
+    _put(git_project / "other.txt").write("x")
     git(git_project, "add", "other.txt")
     assert run(git_project, "tag", "create", "minor") == 0
     changed = git(git_project, "show", "--name-only", "--format=", "HEAD").splitlines()
@@ -237,5 +247,12 @@ def test_tag_set_writes_the_sync_files(git_project: Path) -> None:
 
 def test_check_fails_when_a_file_drifted_even_if_the_tag_matches(git_project: Path) -> None:
     assert run(git_project, "tag", "create") == 0
-    (git_project / "Cargo.toml").write_text(CARGO.replace("0.9.0", "0.8.0", 1))
+    _put(git_project / "Cargo.toml").write(CARGO.replace("0.9.0", "0.8.0", 1))
     assert run(git_project, "check") == 1
+
+
+def test_a_dollar_anchor_matches_in_a_crlf_file(project: Path) -> None:
+    content = README.replace("0.9.0", "0.8.0").replace("\n", "\r\n")
+    (project / "README.md").write_bytes(content.encode())
+    assert run(project, "sync") == 0
+    assert text(project, "README.md") == README.replace("\n", "\r\n")

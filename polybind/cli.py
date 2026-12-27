@@ -22,6 +22,8 @@ from __future__ import annotations
 import argparse
 import difflib
 import functools
+import io
+import os
 import sys
 
 from polybind.errors import PolybindError
@@ -101,7 +103,17 @@ def _unknown_command(parser: argparse.ArgumentParser, argv: list[str]) -> str | 
     return f"unknown command '{first}'{hint} (choose from {', '.join(commands)})"
 
 
+def _utf8_when_redirected() -> None:
+    """A pipe or a file gets the locale encoding on Windows (cp1252), which has no arrows: write UTF-8 there."""
+    if os.environ.get("PYTHONIOENCODING"):
+        return  # the user chose
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_when_redirected()
     argv = sys.argv[1:] if argv is None else list(argv)
     parser = build_parser()
     if not argv:

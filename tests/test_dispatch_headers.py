@@ -159,7 +159,8 @@ def _build(root: Path, setup: str, *flags: str) -> Path:
     src.mkdir()
     (src / "CMakeLists.txt").write_text(LISTS.format(setup=setup), encoding="utf-8")
     shutil.copy(DATA / "dispatch_module.cpp", src)
-    generator = ["-G", "Ninja"] if shutil.which("ninja") else []
+    # not on Windows: Ninja takes the first compiler on PATH (MinGW), whose module CPython cannot load
+    generator = ["-G", "Ninja"] if shutil.which("ninja") and sys.platform != "win32" else []
     out = _cmake("-S", src, "-B", root / "build", "-DCMAKE_BUILD_TYPE=Release", f"-DPython_EXECUTABLE={sys.executable}", *generator, *flags)
     assert out.returncode == 0, out.stdout + out.stderr
     out = _cmake("--build", root / "build", "--config", "Release")

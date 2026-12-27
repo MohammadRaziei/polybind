@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from polybind.cli import main
 from polybind.lock import read_lock
 
 
@@ -56,3 +57,15 @@ def test_failed_sync_leaves_the_settings(tmp_path: Path) -> None:
     (tmp_path / "v").write_text("a file, not a directory")
     assert run(tmp_path, "vendor", "v").returncode != 0
     assert (tmp_path / "polybind.toml").read_text() == "schema = 1\n"
+
+
+def test_vendor_saves_when_resolve_keeps_a_relative_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = Path.resolve
+
+    def like_windows_before_310(self: Path, strict: bool = False) -> Path:
+        return self if not self.is_absolute() and not self.exists() else real(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", like_windows_before_310)
+    monkeypatch.chdir(tmp_path)
+    assert main(["vendor", "cmake/vendor"]) == 0
+    assert (tmp_path / "polybind.toml").is_file()

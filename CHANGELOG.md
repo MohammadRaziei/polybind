@@ -10,6 +10,9 @@ the settings files).
 
 - The fetch provider checks the commit recorded in `polybind.lock` before the dependency's CMake code runs, not after.
 - The "no tag" message of a pinned build says how to make the first lock entry.
+- Windows: redirected output of the CLI is UTF-8 (`wrap` failed on cp1252).
+- Windows with Python 3.9: `polybind vendor DIR` saves its settings for a relative `DIR` that does not exist yet.
+- `[[version.sync]]` regexes with `$` match in files with CRLF line ends.
 - `polybind build python` no longer takes a `build/` directory for the `build` package.
 
 ## [0.13.0] - 2026-12-27

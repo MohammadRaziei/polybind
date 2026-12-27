@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -26,6 +27,8 @@ import types
 from pathlib import Path
 
 import pytest
+
+from polybind.cli import main
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -456,3 +459,14 @@ class TestCommandLine:
         result = _run("wrap", tmp_path / "nope.pyi")
         assert result.returncode == 2
         assert "nope.pyi" in result.stderr and "not found" in result.stderr
+
+
+def test_redirected_output_is_utf8_whatever_the_locale_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stub = tmp_path / "_m.pyi"
+    stub.write_bytes((Path(__file__).parent / "data" / "_my_module.pyi").read_bytes())
+    raw = io.BytesIO()
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main(["wrap", str(stub)]) == 0
+    sys.stdout.flush()
+    assert "\u2192" in raw.getvalue().decode("utf-8")
