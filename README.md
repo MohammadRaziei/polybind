@@ -2,9 +2,16 @@
 
 > Write C++. Bind it if you want. Distribute it through PyPI or Git. Reuse it from C++ or Python.
 
+[![CI](https://github.com/mohammadraziei/polybind/actions/workflows/wheel.yaml/badge.svg)](https://github.com/mohammadraziei/polybind/actions/workflows/wheel.yaml)
 [![PyPI](https://img.shields.io/pypi/v/polybind)](https://pypi.org/project/polybind/)
+[![Downloads](https://img.shields.io/pypi/dm/polybind)](https://pypi.org/project/polybind/)
 [![Python](https://img.shields.io/pypi/pyversions/polybind)](https://pypi.org/project/polybind/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/mohammadraziei/polybind/blob/master/LICENSE.txt)
+[![CMake](https://img.shields.io/badge/CMake-native-064F8C?logo=cmake&logoColor=white)](#resolve-in-cmake)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
+**Docs:** this README (usage) · [specification](https://github.com/mohammadraziei/polybind/blob/master/spec.md) (exact rules) ·
+[changelog](https://github.com/mohammadraziei/polybind/blob/master/CHANGELOG.md)
 
 polybind is a toolkit for **hybrid C++/Python projects**: C++ libraries that ship Python wheels and depend on each other.
 It keeps one version for the whole project, resolves native dependencies for CMake, ships shared libraries in wheels
