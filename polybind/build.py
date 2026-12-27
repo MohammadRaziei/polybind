@@ -8,7 +8,7 @@ Both only run the usual tools and print each command; nothing is generated.
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import importlib.metadata
 import shlex
 import shutil
 import subprocess
@@ -20,6 +20,15 @@ from polybind.config import read_toml
 from polybind.errors import PolybindError
 
 PROVIDERS = ("auto", "lock", "python", "uv", "pip", "fetch", "system")
+
+
+def installed(distribution: str) -> bool:
+    """Whether the distribution is installed. Importability is not enough: a ``build/`` directory imports as ``build``."""
+    try:
+        importlib.metadata.distribution(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return True
 
 
 def _run(command: list[str], dry_run: bool, cwd: Path | None = None) -> int:
@@ -65,7 +74,7 @@ def cmd_python(args: argparse.Namespace) -> int:
     needed = ["build"]
     if not args.no_repair:
         needed.append({"linux": "auditwheel", "darwin": "delocate", "win32": "delvewheel"}.get(sys.platform, "auditwheel"))
-    missing = [name for name in needed if importlib.util.find_spec(name) is None]
+    missing = [name for name in needed if not installed(name)]
     if missing and not args.dry_run:
         raise PolybindError(f"{', '.join(missing)} not installed: pip install \"polybind[build]\"")
     outdir = (root / args.outdir).resolve()

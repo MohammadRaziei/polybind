@@ -6,6 +6,10 @@ the settings files).
 
 ## [Unreleased]
 
+### Fixed
+
+- `polybind build python` no longer takes a `build/` directory for the `build` package.
+
 ## [0.13.0] - 2026-12-27
 
 ### Added

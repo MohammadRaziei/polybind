@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from polybind.build import installed
+
 
 def run(cwd: Path, *args: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-m", "polybind", "build", *map(str, args)], cwd=cwd, capture_output=True, text=True)
@@ -32,7 +34,7 @@ def test_python_refuses_defines_for_another_backend(tmp_path: Path) -> None:
     assert out.returncode != 0 and "scikit-build-core" in out.stderr
 
 
-@pytest.mark.skipif(any(importlib.util.find_spec(m) is None for m in ("build", "hatchling")), reason="needs build, hatchling")
+@pytest.mark.skipif(not all(map(installed, ("build", "hatchling"))), reason="needs build, hatchling")
 def test_python_builds_a_wheel(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
@@ -45,7 +47,7 @@ def test_python_builds_a_wheel(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux" or any(shutil.which(t) is None for t in ("auditwheel", "patchelf", "cc"))
-                    or any(importlib.util.find_spec(m) is None for m in ("build", "setuptools")),
+                    or not all(map(installed, ("build", "setuptools"))),
                     reason="needs Linux with auditwheel, patchelf, a C compiler, build and setuptools")
 def test_python_repairs_a_platform_wheel(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
@@ -54,9 +56,18 @@ def test_python_repairs_a_platform_wheel(tmp_path: Path) -> None:
     (tmp_path / "setup.py").write_text(
         'from setuptools import Extension, setup\nsetup(py_modules=[], ext_modules=[Extension("demo", ["demo.c"])])\n')
     (tmp_path / "demo.c").write_text(
-        '#include <Python.h>\nstatic struct PyModuleDef m = {PyModuleDef_HEAD_INIT, "demo", 0, -1, 0};\n'
-        'PyMODINIT_FUNC PyInit_demo(void) { return PyModule_Create(&m); }\n')
+        '#include <Python.h>\n#include <stdlib.h>\nstatic struct PyModuleDef m = {PyModuleDef_HEAD_INIT, "demo", 0, -1, 0};\n'
+        # auditwheel reads the libc from the symbols a library uses: getenv makes it use one
+        'PyMODINIT_FUNC PyInit_demo(void) { return getenv("DEMO") ? NULL : PyModule_Create(&m); }\n')
     out = run(tmp_path, "python", "--no-isolation")
     assert out.returncode == 0, out.stdout + out.stderr
     assert "polybind repair" in out.stdout or "-m polybind repair" in out.stdout
     assert any("manylinux" in wheel.name for wheel in (tmp_path / "dist").glob("*.whl"))
+
+
+def test_a_directory_called_build_is_not_the_build_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "not_a_distribution").mkdir()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert importlib.util.find_spec("not_a_distribution") is not None
+    assert not installed("not_a_distribution")
+    assert installed("pytest")
