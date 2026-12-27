@@ -17,7 +17,7 @@ Repository: `github.com/mohammadraziei/polybind`, branch `master`.
 
 ## State
 
-- Version 0.13.0 in `pyproject.toml` and the changelog. Latest tag seen: `v0.12.1`, so 0.13.0 is not tagged.
+- Version 0.13.0 in `pyproject.toml` and the changelog. Latest tag seen: `v0.12.1`: 0.13.0 is not released yet, so new changes go into its changelog section.
 - CI (`.github/workflows`): builds the wheel and runs `ctest` on Linux, Python 3.11. A `v*` tag publishes to PyPI.
 
 ## Open work

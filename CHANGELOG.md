@@ -6,11 +6,6 @@ the settings files).
 
 ## [Unreleased]
 
-### Changed
-
-- **Breaking:** Python 3.9 or newer is required. On 3.8 `deps export` and `wrap` crashed.
-- README, `spec.md` and `handoff.md` rewritten and brought up to date.
-
 ## [0.13.0] - 2026-12-27
 
 ### Added
@@ -19,6 +14,8 @@ the settings files).
 
 ### Changed
 
+- **Breaking:** Python 3.9 or newer is required. On 3.8 `deps export` and `wrap` crashed.
+- README, `spec.md` and `handoff.md` rewritten and brought up to date.
 - CMake also honours the legacy `-DPYTHON_EXECUTABLE=<path>` when choosing the Python to ask.
 - When CMake falls back to `polybind.lock`, the message names the Python it asked and why (not installed, or older), and how to choose another one.
 - `polybind repair` accepts a wheel without `polybind_runtime/bundle.json` when the settings have no run-time dependency. With one it still fails; without settings in the current directory it warns.
