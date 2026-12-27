@@ -1,493 +1,147 @@
 # polybind
 
-> Helper for hybrid C++/Python projects: one version for the whole project, native
-> dependencies, and a generator (`polybind wrap`) that turns C++ template variants from a
-> `.pyi` stub into one Python class.
+> Write C++. Bind it if you want. Distribute it through PyPI or Git. Reuse it from C++ or Python.
 
 [![PyPI](https://img.shields.io/pypi/v/polybind)](https://pypi.org/project/polybind/)
 [![Python](https://img.shields.io/pypi/pyversions/polybind)](https://pypi.org/project/polybind/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/mohammadraziei/polybind/blob/master/LICENSE.txt)
 
----
+polybind is a toolkit for **hybrid C++/Python projects**: C++ libraries that ship Python wheels and depend on each other.
+It keeps one version for the whole project, resolves native dependencies for CMake, ships shared libraries in wheels
+and helps with the Python bindings. It sits on top of scikit-build-core, nanobind, pybind11 and Cython and replaces none
+of them. Each tool is independent: use only the one you need.
 
-## What is in the box
+## Python-powered, Python-optional
 
-| command | what it does |
-|---|---|
-| `polybind version` | show, change and tag the project version (header, `pyproject.toml`, git tags) and keep the files that repeat it in step |
-| `polybind deps` | declare, resolve, lock and install the native dependencies of a project |
-| `polybind config` | print the effective settings and where each one came from |
-| `polybind bundle` | show what a wheel or an installed package has bundled from its native dependencies (`polybind_runtime/bundle.json`) |
-| `polybind cmake-dir` | print the directory of `PolybindDeps.cmake` for `include()` |
-| `polybind wrap` | one Python class for the C++ template variants in a `.pyi` stub (the rest of this page) |
-| `polybind vendor` | copy the C++ dispatch helpers (headers and CMake config) into a project that must build without polybind installed |
-| `polybind/dispatch.hpp` | C++ header-only helpers: one Python name for a function that works on several kinds of data ([below](#c-dispatch-helpers)) |
+| you build with | where a dependency comes from | Python at configure time |
+|---|---|---|
+| polybind installed | a PyPI wheel (uv or pip), a Git tag, or the system | required |
+| a vendored copy | a Git tag or the system, as recorded in `polybind.lock` | not required |
 
-Settings live in `polybind.toml` or `[tool.polybind]`; see `spec.md`.
+Bindings are optional too: a dependency is any native library with a CMake package.
 
----
+## Contents
 
-## `polybind wrap`: the problem
-
-Every C++ binding tool forces you to expose each template specialisation as a
-separate class. For `Box<T>` you get:
-
-```python
-import _mylib
-
-b_int   = _mylib.Box__int32(10)
-b_float = _mylib.Box__float64(3.14)
-
-isinstance(b_int, _mylib.Box__int32)   # True
-isinstance(b_int, _mylib.Box__float64) # False — different class!
-```
-
-For multi-parametric templates like `Pair<T1, T2>` it gets worse:
-
-```python
-p = _mylib.Pair__float64__int32(3.14, 5)
-# Which class is this? How do I dispatch on both types at once?
-```
-
-Python users expect a **single** `Box` or `Pair` that dispatches on input
-types and where `isinstance(obj, Box)` works for all specialisations.
-
-## `polybind wrap`: the solution
-
-`polybind` reads the `.pyi` stub your binding tool already produces and
-generates a clean, fully-typed Python wrapper — no C++ changes needed.
-
-```python
-from mylib import Box, Pair
-
-# single-type
-b = Box(10)
-type(b) is Box          # True  ✅
-isinstance(b, Box)      # True  ✅
-b.value()               # 10    ✅
-
-# multi-type
-p = Pair(3.14, 5)
-p.first()               # 3.14  ✅
-p.second()              # 5     ✅
-type(p) is Pair         # True  ✅
-
-# explicit dtype control
-Box(1, dtypes=["float64"])               # force float64 variant
-Pair(1, 2, dtypes=["int32", "int64"])    # explicit per-type
-Pair(1.0, 2, dtypes={"first": "float64"}) # partial — second auto-detected
-
-# subscript access to raw C++ class
-Box["int32"]                             # → _mylib.Box__int32
-Pair[("float64", "int32")]              # → _mylib.Pair__float64__int32
-```
-
-Because polybind works from the `.pyi` stub, it is **binding-method agnostic**:
-the same command works for nanobind, pybind11, and Cython.
-
----
-
-## C++ dispatch helpers
-
-`polybind wrap` is for classes. For a **function** that works on several kinds of data (an image class, a `uint8` array, a
-`float32` array), `polybind/dispatch.hpp` registers one overload per kind from **one generic lambda**:
-
-```cpp
-#include <polybind/nanobind.hpp>          // the nanobind backend; it includes polybind/dispatch.hpp
-
-polybind::def_dispatch(m, image_cls, "equalize_inplace", my_kinds,
-    [](auto& x, my::tone_mode mode) -> auto& { return my::equalize_inplace(x, mode); },
-    "img"_a, "mode"_a = "luma", "doc");
-```
-
-```python
-lib.equalize_inplace(x)           # x: an Image, a uint8 array or a float32 array; the same object comes back
-img.equalize_inplace().gamma_inplace(2.2)      # and the method of the class chains
-lib.equalize_inplace(x, mode="luma")           # an enum is given by name (any case) or as itself; a bad name is a ValueError
-```
-
-What it does for every call:
-
-- One overload per **kind** of the list `my_kinds = polybind::kinds<Image, Array8, Array32>`, in that order. The lambda is
-  instantiated once for each. Another type (float64, int32, a list...) matches none: a `TypeError`.
-- An array is received **without conversion** (`polybind::strict<...>`): a float64 array does not become a uint8 one, a
-  non-contiguous array is not copied, a read-only one is refused for a function that changes it.
-- The first parameter is `auto&` (the function changes its argument and gives it back). It returns `void` or a reference to that
-  argument; the Python call then returns the very same object, so calls chain. Returning another object is an error when it runs.
-- The other parameters have concrete C++ types: they are converted from Python **before** the lambda runs, and the GIL is
-  released around it. An enum `E` with a `polybind::enum_names<E>` specialisation is given by name or as itself; a second
-  `const auto&` parameter is a second value of the same kind.
-- At import, the name is checked against the lambda (`POLYBIND_LINT`, on by default): a name that ends with `_inplace` must
-  belong to a lambda that changes its argument, and the other way round. A mismatch is a `RuntimeWarning` (an error under
-  `-W error`, which is how the tests of a project run).
-
-The project says how each kind is seen from Python by specialising `polybind::nanobind_backend::kind<K>` (a few lines per
-kind; see `tests/data/dispatch_module.cpp` for a complete toy module). Three ready-made helpers keep it short:
-
-```cpp
-// a class of the project that nanobind binds (needs a move constructor, not a copy):
-template <> struct polybind::nanobind_backend::kind<my::Graph> : polybind::class_kind<my::Graph> {};
-// a matrix type as a numpy array (the default), or as polybind's own Array: buffer protocol, DLPack and .numpy(), no numpy needed:
-template <> struct polybind::nanobind_backend::kind<my::mat8u> : polybind::array_kind<my_traits, std::uint8_t> {};
-template <> struct polybind::nanobind_backend::kind<my::mat64> : polybind::array_kind<my_traits, double, polybind::own_array> {};
-// a function that is a method of the class of every kind that has one:
-polybind::def_dispatch(m, polybind::in(sparse_cls, dense_cls), "laplacian", graph_kinds, [](const auto& g) { return g.laplacian(); }, "g"_a);
-``` Nothing in the headers knows about the project; they
-use no binding library but the backend header you include (nanobind today).
-
-**CMake.** The target `polybind::polybind` only adds the include path: it finds and links no binding library.
-
-```cmake
-execute_process(COMMAND "${Python_EXECUTABLE}" -m polybind cmake-dir OUTPUT_VARIABLE _d OUTPUT_STRIP_TRAILING_WHITESPACE)
-find_package(polybind CONFIG REQUIRED PATHS "${_d}" NO_DEFAULT_PATH)      # from the installed package
-target_link_libraries(my_module PRIVATE polybind::polybind)
-```
-
-Without polybind at build time: `polybind vendor third_party` copies `dispatch.hpp`, `nanobind.hpp` and
-`polybind-config.cmake` to `third_party/polybind/` with a `VENDORED` stamp (version and sha256 of each file), and the project
-uses `include(third_party/polybind/polybind-config.cmake)`, which defines the same target. `polybind vendor --check
-third_party` exits 1 when a file is missing, was edited, or is not the installed polybind's. `-DPOLYBIND_LINT=OFF` turns
-the import-time check off for a project (for what links the target; it defines `POLYBIND_LINT=0`).
-
-Native dependencies without Python at configure time: `polybind vendor --deps third_party` also copies
-`PolybindDeps.cmake` and records the settings in `polybind.lock`. The project then does
-`include(third_party/polybind/PolybindDeps.cmake)` and `polybind_deps_load()`; with no Python or no polybind, it reads
-`polybind.lock`. `polybind vendor --check --deps third_party` exits 1 when the recorded settings are stale.
-
----
-
-## Keeping a project up to date
-
-```toml
-[tool.polybind.vendor]   # [vendor] in polybind.toml
-path = "cmake/vendor"
-deps = true
-```
-
-```bash
-polybind sync              # write the vendored copy; its version and hashes go to polybind.lock
-polybind sync --check      # for CI: exit 1 if something differs
-polybind upgrade           # raise `polybind>=` to the installed version, then sync (--dry-run to look)
-polybind deps add fmt --no-python --git https://github.com/fmtlib/fmt.git --target fmt::fmt
-polybind deps remove fmt
-polybind repair -w dist wheel.whl   # auditwheel, delocate or delvewheel without the run-time libraries
-```
-
-`repair` needs `pip install "polybind[repair]"`. In cibuildwheel:
-
-```toml
-before-build = 'pip install "polybind[repair]"'
-repair-wheel-command = "polybind repair -w {dest_dir} {wheel}"
-```
-
-## Naming convention
-
-polybind recognises class names using **double-underscore separators** and
-**numpy scalar type** suffixes:
-
-```
-[_]BaseName__T1[__T2[__T3...]]
-```
-
-| Class name                | Template               | Arity |
-|---------------------------|------------------------|-------|
-| `_Box__int32`             | `Box<int32>`           | 1     |
-| `Box__float64`            | `Box<float64>`         | 1     |
-| `_Pair__float64__int32`   | `Pair<float64, int32>` | 2     |
-| `Transform__int32__bool_` | `Transform<int32,bool>`| 2     |
-
-Supported numpy-style suffixes: `int8`, `int16`, `int32`, `int64`,
-`uint8`–`uint64`, `float32`, `float64`, `bool_`, `str_`, `bytes_`
-(and short aliases `int`, `float`, `bool`, `str`).
-
----
-
-## Installation
-
-```bash
-pip install polybind
-```
-
----
-
-## Adopt polybind in an existing project
-
-```console
-$ polybind init --dry-run   # what would change
-$ polybind init             # [--add-missing] [--no-deps] [--no-dispatch] [--root DIR]
-```
-
-It adds to `pyproject.toml` (or `polybind.toml`), never changing what you wrote; where `before-build` or
-`repair-wheel-command` already exists, the suggestion is a comment above it. A version that is only in a header becomes
-dynamic. Then it runs `polybind sync` and prints the CMake lines to add.
+[Quick start](#quick-start) · [Versions](#versions) · [Native dependencies](#native-dependencies) ·
+[Without Python](#building-without-python) · [Wheels](#shipping-libraries-in-wheels) ·
+[Bindings](#bindings-optional) · [Commands](#commands) · [Limitations](#limitations) · [Contributing](#contributing)
 
 ## Quick start
 
-### 1 — Expose your C++ templates
-
-```cpp
-// nanobind example
-nb::class_<Box<int32_t>>(m,  "_Box__int32")
-    .def(nb::init<int32_t>())
-    .def("value", &Box<int32_t>::value);
-
-nb::class_<Box<double>>(m, "_Box__float64")
-    .def(nb::init<double>())
-    .def("value", &Box<double>::value);
+```bash
+pip install polybind
+polybind init --dry-run     # show what would change
+polybind init               # [--add-missing] [--no-deps] [--no-dispatch] [--root DIR]
 ```
 
-### 2 — Generate the stub
+`init` works on a project with a `pyproject.toml`. It adds the build requirement, the `[vendor]` settings, a commented
+dependency template and the cibuildwheel commands, makes a header-only version dynamic, runs `sync` and prints the CMake
+lines to add. It only inserts text and never edits CMake files. An initialised project is refused unless you pass
+`--add-missing`.
+
+Settings live in `polybind.toml` or in `[tool.polybind]` of `pyproject.toml` (same keys, `schema = 1`). Precedence, lowest
+first: `pyproject.toml`, `polybind.toml`, command line. `polybind config` shows the result.
+
+## Versions
 
 ```bash
-# nanobind
-python -m nanobind.stubgen -m _mylib -o _mylib.pyi
-
-# pybind11
-pybind11-stubgen _mylib -o .
-
-# Cython
-cython --annotate mylib.pyx   # then use stubgen on the .so
+polybind version                    # show X.Y.Z
+polybind version minor +            # also: -, +N, -N, N
+polybind version set 1.2.3
+polybind version tag                # show the latest git tag
+polybind version tag set            # take the version from the latest tag
+polybind version tag create minor   # bump, commit, tag vX.Y.Z (also: major, patch, X.Y.Z)
+polybind version sync               # write the version into the files that repeat it
+polybind version check              # exit 1 if a synced file or the latest tag differs
 ```
 
-### 3 — Run polybind
+Options: `--root`, `--file`, `--prefix`, `--tag-format`, `--dry-run`.
 
-```bash
-polybind wrap _mylib.pyi           # writes mylib.py next to the stub
-polybind wrap _mylib.pyi -o src/mylib.py
+The source of truth is one of: a header with `<PREFIX>VERSION_MAJOR|MINOR|PATCH`, a Python module with `__version__`,
+`[package]` of a `Cargo.toml` (workspace included), a file holding only `X.Y.Z`, or a static version in `pyproject.toml`.
+It is detected, or set with `[version]`:
+
+```toml
+[tool.polybind.version]
+file = "include/mylib/version.h"
+prefix = "MYLIB_"
+tag-format = "v%s"
 ```
 
-### 4 — Use the wrapper
+With `dynamic = ["version"]`, polybind follows the build backend to the right file: hatch, maturin, setuptools, flit,
+pdm and scikit-build-core. Versions made from Git tags (setuptools-scm, hatch-vcs) have no file and are reported as such.
 
-```python
-from mylib import Box
+A backend can also read the version through polybind:
 
-b = Box(42)
-b.value()                     # 42
-Box["int32"]                  # the raw C++ class
+```toml
+[tool.hatch.version]
+source = "polybind"         # for scikit-build-core, use the provider shown below
 ```
 
----
-
-## dtypes parameter
-
-The `dtypes` argument controls which C++ variant is selected:
-
-| `dtypes` value | Behaviour |
-|---|---|
-| `None` (default) | Auto-detect from `type(arg)` for each constructor argument |
-| `["float64", "int32"]` | Explicit list in template-parameter order |
-| `{"first": "float64"}` | Partial dict — unlisted args auto-detected |
-
-When the number of template parameters **exceeds** the number of constructor
-arguments (e.g. a tag-dispatch pattern), `dtypes` as a list is **required**.
-The generated wrapper will raise a descriptive `TypeError` at runtime if
-`dtypes=None` is used in that case.
-
-numpy `np.dtype` objects are also accepted in any position:
-
-```python
-import numpy as np
-Box(1, dtypes=[np.dtype("float64")])
-```
-
----
-
-## What gets generated
-
-For a stub containing `_Box__int32`, `_Box__float64`, `_Box__str_`:
-
-```python
-import typing
-import _mylib
-from abc import ABC as _ABC
-
-_NUMPY_TYPE_MAP: typing.Dict[str, type] = {"int8": int, ..., "float64": float}
-
-class Box(_ABC):
-    """Unified wrapper for Box template variants.
-    Wraps: ``_Box__float64``, ``_Box__int32``, ``_Box__str_``
-    ...
-    """
-    __slots__ = ('_impl',)
-
-    _type_map_box: typing.ClassVar[typing.Dict[tuple, type]] = {
-        ('float64',): _mylib._Box__float64,
-        ('int32',):   _mylib._Box__int32,
-        ('str_',):    _mylib._Box__str_,
-    }
-
-    def __new__(cls, val, dtypes=None) -> 'Box': ...
-    def value(self): ...             # all public methods from the stub
-    def __add__(self, other): ...    # all dunders from the stub
-    @staticmethod
-    def zero() -> 'Box': ...        # @staticmethod reproduced
-    @classmethod
-    def from_string(cls, s) -> 'Box': ...  # @classmethod reproduced
-
-    @classmethod
-    def __class_getitem__(cls, item) -> type: ...
-
-for _t in Box._type_map_box.values():
-    Box.register(_t)
-```
-
-**Properties of the generated wrapper:**
-
-| Check | Result |
-|---|---|
-| `type(obj) is Box` | ✅ True |
-| `isinstance(obj, Box)` | ✅ True (also for raw C++ objects) |
-| `obj.any_cpp_method()` | ✅ delegated directly |
-| `Box(val, dtypes=["float64"])` | ✅ explicit dtype override |
-| `Box["int32"]` | ✅ returns the underlying C++ class |
-| `@staticmethod`, `@classmethod`, `@property` | ✅ reproduced |
-| Docstrings from stub | ✅ included and rewritten |
-| `np.dtype` for dtypes arg | ✅ if numpy installed |
-| Multi-type template `Pair(1.0, 2)` | ✅ auto-detected |
-
----
-
-## CLI reference
-
-```
-usage: polybind wrap [-h] [-o OUTPUT.py] [-m NAME] [--dry-run] [-v] INPUT.pyi
-
-positional arguments:
-  INPUT.pyi                 the .pyi stub file to process
-
-options:
-  -o, --output OUTPUT.py    output .py file (default: INPUT.py next to the stub, leading _ stripped)
-  -m, --module-name NAME    the C-extension module name used in the import statements
-  --dry-run                 print the generated code; write no file
-  -v, --verbose             print the groups and variants that were found
-```
-
----
-
-## Python API
-
-```python
-from polybind.core import PolybindGenerator
-from pathlib import Path
-
-gen = PolybindGenerator(Path("_mylib.pyi"))
-gen.run(output_path=Path("mylib.py"))
-
-# or inspect without writing
-source = gen.generate_source()
-groups = gen._parser.parse()
-for g in groups:
-    print(g.base_name, g.arity, [v.suffix_key for v in g.variants])
-```
-
----
-
-## Project layout
-
-```
-polybind/
-  __init__.py
-  __main__.py    ← CLI
-  core.py        ← StubParser + CodeGenerator + PolybindGenerator
-tests/
-  test_core.py
-  test_cli.py
-  data/
-    _my_module.pyi   ← fixture: single and multi-type templates
-    _my_module.py    ← pure-Python stand-in for the C extension
-pyproject.toml
-README.md
-```
-
----
-
-## Running tests
-
-```bash
-pip install -e ".[dev]"
-pytest
-pytest --cov=polybind --cov-report=term-missing
-```
-
----
-
-## Author
-
-[Mohammad Raziei](https://github.com/mohammadraziei) — MIT License
-
----
-
-## Project version, settings and dependencies
-
-The design is in [`spec.md`](spec.md).
-
-Every command has its own help: `polybind -h` lists them, `polybind deps install -h` shows one.
-Exit codes: 0 success, 1 a check did not pass (`version check`), 2 a problem you can fix (printed as
-`polybind: error: ...`), 3 a bug in the generator.
-
-```bash
-polybind version                  # show X.Y.Z
-polybind version minor +          # minor += 1  (also: -, +N, -N, N)
-polybind version set 1.2.3        # the whole version
-polybind version tag create minor # bump, commit the version file, tag vX.Y.Z
-polybind version sync             # write the version into the [[version.sync]] files
-polybind version check            # exit 1 if a [[version.sync]] file or the latest git tag differs
-polybind config                   # show the effective settings
-polybind deps validate            # check settings, dependencies and polybind.lock
-polybind deps list [--json]       # the dependencies with every default filled in
-polybind deps requirements --kind build|runtime|extra:<group> [--with-pyproject]
-polybind deps install [--all]     # build + runtime requirements of pyproject.toml and [deps] into the environment
-```
-
-The version lives in a header with `#define <PREFIX>VERSION_MAJOR|MINOR|PATCH <N>`, in a Python module with
-`__version__ = "X.Y.Z"`, in the `version` of `[package]` in `Cargo.toml`, in a file with nothing but `X.Y.Z`, or in the
-static `version` of `pyproject.toml` (`[project]` or `[tool.poetry]`); it is detected, or set explicitly.
-
-With `dynamic = ["version"]`, polybind asks the build backend where the version is and edits that file (and only the
-number in it): hatch (`[tool.hatch.version] path`), maturin (`Cargo.toml`, or `[tool.maturin] manifest-path`),
-setuptools (`[tool.setuptools.dynamic] version = {attr = ...}` or `{file = ...}`), flit (the module), pdm
-(`[tool.pdm.version] path`) and scikit-build-core (`[tool.scikit-build.metadata.version] input`). `polybind version tag
-create minor` commits that file and tags. A version made from git tags (setuptools-scm, hatch-vcs) has no file; the
-error says so.
-
-Files that cannot read it (`Cargo.toml`, `build.zig.zon`, a README snippet) are listed as `[[version.sync]]`: a `file`
-and a `regex` with the named group `(?P<version>...)`, nothing else. Every command that writes the version writes
-them too, `tag create` commits them, `check` compares them. A regex that stops matching is an error, and then no file
-changes (details: `spec.md`, 4.2):
+Files that cannot read the source are listed with a regex that has a `version` group. Either all files change or none.
 
 ```toml
 [[tool.polybind.version.sync]]
 file = "Cargo.toml"
 regex = '(?m)^version = "(?P<version>[^"]*)"'
+# expect = 1                # how many matches are required
 ```
 
-Settings go in `polybind.toml` or in `[tool.polybind]` of `pyproject.toml` (same keys); the command
-line wins over `polybind.toml`, which wins over pyproject:
+## Native dependencies
+
+### Declare
+
+```bash
+polybind deps add fmt --target fmt::fmt --no-python --git https://github.com/fmtlib/fmt.git
+polybind deps remove fmt
+```
+
+`add` needs `--target` and also takes `--version`, `--git`, `--package`, `--no-python`, `--cmake-dir-command`,
+`--find-package`, `--description`, `--runtime`, `--group` and `--dry-run`; `remove` takes `--group` and `--dry-run`.
+
+or by hand:
 
 ```toml
-schema = 1
-
-[version]
-file = "include/httpp/version.h"
-prefix = "HTTPP_"
-tag-format = "v%s"
-
-[deps.liburlparser]                 # a native library with a CMake package; every key is optional
+[deps.liburlparser]
 version-spec = ">=2.2.0,<3"
 targets      = ["liburlparser::urlparser"]
-python.commands.cmake-dir = "<PYTHON> -m <MODULE> --cmake-dir"   # a python.* table turns the pip/uv provider on; this is the default
-# python.commands.version = "<PYTHON> -m <MODULE> --version"   # the default; "" reads the package metadata; a console script works too, e.g. "tool --version"
-fetch.url    = "https://github.com/mohammadraziei/liburlparser.git"   # fetch.url turns the git provider on
+runtime      = false                    # true: the wheel also needs it at run time
+python.commands.cmake-dir = "<PYTHON> -m <MODULE> --cmake-dir"
+fetch.url    = "https://github.com/mohammadraziei/liburlparser.git"
 ```
 
-**Dynamic version.** With `dynamic = ["version"]` in `[project]`, the version is read from the header (the `[version]` settings are the same as for `polybind version`): scikit-build-core through the provider below, hatch with
+A `python.*` table turns on the uv and pip providers, `fetch.url` turns on the Git provider, and `system` (plain
+`find_package`) is used only when forced. Other keys: `description`, `find-package`, `optional`, `prefer-provider`,
+`buildtime`, `python.package`, `python.module`, `python.commands.version`, `fetch.tag-format`, `fetch.build-options`.
+Groups go into `[optional-deps.<group>.<name>]`.
 
-```toml
-[tool.hatch.version]
-source = "polybind"
+### Resolve in CMake
+
+```cmake
+execute_process(COMMAND "${Python_EXECUTABLE}" -m polybind cmake-dir
+                OUTPUT_VARIABLE _d OUTPUT_STRIP_TRAILING_WHITESPACE)
+include("${_d}/PolybindDeps.cmake")
+polybind_deps_load()
+polybind_resolve_dep(liburlparser)      # the targets exist afterwards
+polybind_deps_record_target()           # cmake --build . --target polybind_deps_record
 ```
 
-Letting `pip install .` (and `python -m build`) take the requirements from these settings (scikit-build-core): put `polybind` in `[build-system].requires` and add the provider; the build requirements go into the isolated build environment and the runtime ones into the wheel metadata (details: spec.md 7.2).
+Per-machine CMake options: `POLYBIND_DEPS_PROVIDER[_<NAME>]`, `POLYBIND_DEPS_PREFER_PROVIDER[_<NAME>]`,
+`POLYBIND_DEPS_PYTHON`, `POLYBIND_DEPS_PIN` (ON), `POLYBIND_DEPS_STRICT`, `POLYBIND_DEPS_OFFLINE`,
+`POLYBIND_DEPS_SKIP_<NAME>`.
+
+With `auto` (the default), the order is the preferred provider, the one in the lock, then uv or pip, then Git. Provider
+values are `auto`, `python`, `uv`, `pip`, `fetch` and `system`.
+
+### Lock
+
+`polybind.lock` records the tag and provider that passed, and is committed. `deps record` writes it from an unpinned
+build. With `POLYBIND_DEPS_PIN=ON` (the default) a fetch-only dependency needs a lock entry, so the first build of such a
+project uses `-DPOLYBIND_DEPS_PIN=OFF` and then records.
+
+### Python requirements
+
+With scikit-build-core, the build and runtime requirements can come from these settings:
 
 ```toml
 [build-system]
@@ -495,26 +149,186 @@ requires = ["scikit-build-core", "polybind"]
 build-backend = "scikit_build_core.build"
 
 [project]
-dynamic = ["dependencies"]
+dynamic = ["dependencies"]              # add "version" and "optional-dependencies" as needed
 
 [[tool.dynamic-metadata]]
 provider = "polybind.metadata"
 
 [tool.scikit-build]
-sdist.include = ["polybind.toml"]
+sdist.include = ["polybind.toml", "polybind.lock"]
 ```
 
-`polybind.lock` is a separate file, written only by `polybind deps record` (the `polybind_deps_record` target).
+To install them into an environment without building the project:
 
-Resolving the dependencies in a CMake project (Python is needed at configure time; the settings are TOML and are read by `python -m polybind`):
+```bash
+polybind deps install                   # build and runtime
+polybind deps install --all             # also every extra and dependency group
+polybind deps requirements --kind build # build | runtime | extra:<group> [--with-pyproject]
+```
+
+Also: `deps validate`, `deps list [--json]`, and `deps export` (the JSON the resolver reads).
+
+## Building without Python
+
+```toml
+[tool.polybind.vendor]                  # [vendor] in polybind.toml
+path = "cmake/vendor"
+deps = true
+```
+
+```bash
+polybind sync                           # write the vendored copy and record it in polybind.lock
+polybind sync --check                   # for CI: exit 1 on any difference
+polybind upgrade                        # raise the polybind requirement, then sync (--dry-run to look)
+```
+
+The project includes `cmake/vendor/polybind/PolybindDeps.cmake` and calls `polybind_deps_load()`. Without an importable
+polybind, it reads `polybind.lock`. Files changed by hand are left alone unless you pass `--force`.
+
+For a one-off copy without settings: `polybind vendor DIR [--deps] [--root R]`, and `polybind vendor --check DIR`.
+
+## Shipping libraries in wheels
 
 ```cmake
-execute_process(COMMAND python -m polybind cmake-dir OUTPUT_VARIABLE _d OUTPUT_STRIP_TRAILING_WHITESPACE)
-include("${_d}/PolybindDeps.cmake")
-polybind_deps_load()
-polybind_resolve_dep(liburlparser)     # afterwards the targets of [deps.liburlparser] exist
-polybind_deps_record_target()          # after the tests: cmake --build . --target polybind_deps_record
+polybind_package(mylib TARGET mylib_py)     # once per project
+polybind_resolve_dep(liburlparser)
+polybind_install_dep(liburlparser)          # no keyword: RUNTIME and LICENSE
 ```
 
-Reading TOML uses `tomllib` (Python 3.11+) or `tomli`, which is installed automatically on
-older Pythons.
+```python
+# mylib/__init__.py, before importing the native module
+from . import polybind_runtime  # noqa: F401
+```
+
+| keyword of `polybind_install_dep` | installs |
+|---|---|
+| `RUNTIME` | the shared libraries |
+| `HEADERS` | the include directories |
+| `LICENSE` | the license files |
+| `SDK` | libraries, headers and a relocatable CMake package, for a C++ installation |
+
+Each takes an optional `DESTINATION`. Inspect the result with `polybind bundle dist/mylib.whl [--json]` or
+`polybind bundle --package mylib`. Repair wheels without pulling in the run-time libraries of other wheels:
+
+```bash
+pip install "polybind[repair]"
+polybind repair -w dist wheel.whl [--tool-arg ARG]
+```
+
+```toml
+[tool.cibuildwheel]
+before-build = 'pip install "polybind[repair]"'
+repair-wheel-command = "polybind repair -w {dest_dir} {wheel}"
+```
+
+## Bindings (optional)
+
+### C++ functions: `polybind/dispatch.hpp`
+
+One Python name for a function that works on several kinds of data, from one generic lambda (nanobind backend):
+
+```cpp
+#include <polybind/nanobind.hpp>
+
+polybind::def_dispatch(m, image_cls, "equalize_inplace", my_kinds,
+    [](auto& x, my::tone_mode mode) -> auto& { return my::equalize_inplace(x, mode); },
+    "img"_a, "mode"_a = "luma", "doc");
+```
+
+- One overload per kind in `polybind::kinds<...>`, tried in order. Arrays are never converted or copied.
+- `auto&` changes the argument and returns it, so calls chain. `const auto&` makes a new value.
+- The GIL is released around the call. Enums with `polybind::enum_names<E>` are passed by name.
+- Ready-made kinds: numbers, `class_kind<T>`, `array_kind<Traits, T>` (NumPy), and
+  `array_kind<Traits, T, polybind::own_array>` (buffer protocol, DLPack and `.numpy()`, no NumPy needed).
+- `polybind::in(a_cls, b_cls)` adds the method to several classes.
+- A name ending in `_inplace` must change its argument, and the reverse; a mismatch warns (`POLYBIND_LINT`).
+
+```cpp
+template <> struct polybind::nanobind_backend::kind<my::Graph> : polybind::class_kind<my::Graph> {};
+template <> struct polybind::nanobind_backend::kind<my::mat8u> : polybind::array_kind<my_traits, std::uint8_t> {};
+```
+
+```cmake
+execute_process(COMMAND "${Python_EXECUTABLE}" -m polybind cmake-dir
+                OUTPUT_VARIABLE _d OUTPUT_STRIP_TRAILING_WHITESPACE)
+find_package(polybind CONFIG REQUIRED PATHS "${_d}" NO_DEFAULT_PATH)
+target_link_libraries(my_module PRIVATE polybind::polybind)   # include path only
+```
+
+With a vendored copy, use `include(<dir>/polybind/polybind-config.cmake)` instead.
+
+### C++ template classes: `polybind wrap`
+
+Binding tools expose every specialisation as its own class (`Box__int32`, `Box__float64`). `wrap` reads the `.pyi` stub
+and writes one Python class:
+
+```bash
+python -m nanobind.stubgen -m _mylib -o _mylib.pyi     # pybind11: pybind11-stubgen
+polybind wrap _mylib.pyi                               # writes mylib.py
+```
+
+```python
+from mylib import Box, Pair
+
+Box(10).value()                              # 10, and type(Box(10)) is Box
+Pair(3.14, 5).first()                        # dispatches on both types
+Box(1, dtypes=["float64"])                   # force a variant
+Pair(1.0, 2, dtypes={"first": "float64"})    # the rest is detected
+Box["int32"]                                 # the raw C++ class
+```
+
+Class names follow `[_]Base__T1[__T2...]` with the suffixes `int8`–`int64`, `uint8`–`uint64`, `float32`, `float64`,
+`bool_`, `str_`, `bytes_` (or `int`, `float`, `bool`, `str`). `dtypes` also accepts NumPy dtypes, and a list is required
+when there are more template parameters than constructor arguments. The wrapper keeps docstrings, dunders, static
+methods, class methods and properties, and `isinstance` also works on raw C++ objects.
+
+Options: `-o`, `-m/--module-name`, `--dry-run`, `-v`. From Python:
+
+```python
+from pathlib import Path
+from polybind import PolybindGenerator
+
+PolybindGenerator(Path("_mylib.pyi")).run(output_path=Path("mylib.py"))
+```
+
+## Commands
+
+| command | purpose |
+|---|---|
+| `init` | adopt polybind in an existing project |
+| `version` | show, change, tag, sync and check the version |
+| `deps` | add, remove, validate, list, requirements, install, export, record |
+| `config` | effective settings and their sources |
+| `sync`, `upgrade` | keep the vendored copy and the lock up to date |
+| `vendor` | one-off vendored copy |
+| `repair`, `bundle` | repair a wheel; report what it carries |
+| `cmake-dir` | directory of the CMake modules |
+| `wrap` | one Python class per template group |
+
+Every command has `-h`. Exit codes: `0` success, `1` a check did not pass, `2` a problem you can fix, `3` a bug.
+
+## Limitations
+
+- **Platforms:** CI runs on Linux with Python 3.11. Windows and macOS behaviour, shipping libraries in particular, is not
+  verified.
+- **Versions:** plain `X.Y.Z` only, in the project version and in `version-spec`; no `rc`, `dev` or `post`. Versions made
+  from Git tags (setuptools-scm, hatch-vcs) are not supported.
+- **ABI:** version ranges and the lock pin versions, not compiler, C++ standard library or runtime compatibility.
+- **Duplicate libraries:** two wheels that bundle the same library load it twice in one process.
+- **Backends:** `dispatch.hpp` supports nanobind only.
+- **Pre-1.0:** a minor release may change the settings files.
+
+## Contributing
+
+```bash
+pip install -e ".[test]"
+cmake -S . -B build
+ctest --test-dir build --output-on-failure      # ruff, then pytest
+```
+
+[`spec.md`](https://github.com/mohammadraziei/polybind/blob/master/spec.md) is the contract: change it together with the
+code. See the [changelog](https://github.com/mohammadraziei/polybind/blob/master/CHANGELOG.md).
+
+## License
+
+MIT © [Mohammad Raziei](https://github.com/mohammadraziei)

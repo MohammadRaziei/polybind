@@ -1,6 +1,6 @@
 # polybind specification
 
-Status: draft 1. This document is the contract the code is written against. When code and spec disagree, one of them is a bug and the disagreement is fixed on the spot, in the spec or in the code.
+Status: living document, describes 0.13.0. This document is the contract the code is written against. When code and spec disagree, one of them is a bug and the disagreement is fixed on the spot, in the spec or in the code.
 
 Every rule carries a tag:
 
@@ -14,6 +14,15 @@ Every rule carries a tag:
 
 Nothing in this spec has been run on Windows, macOS, or on Python older than 3.12.
 
+## Contents
+
+1. Purpose and scope · 2. Principles · 3. Files and precedence · 4. Version · 5. Dependencies · 6. Optional groups ·
+7. Requirements and build plugin · 8. Bundle · 9. Lock · 10. CMake resolver · 11. Command line · 12. Repository and tests ·
+13. Milestones · 14. Open questions · 15. Dispatch helpers and vendor · 16. sync, upgrade, repair · 17. deps add and remove ·
+18. init
+
+Section numbers are referenced by code and tests: do not renumber them.
+
 ## 1. Purpose and scope
 
 polybind is a small toolbox for **hybrid C++/Python projects** (httpp, mbedtls, liburlparser, libspeech): C++ libraries that ship Python wheels and depend on each other. It sits **on top of** nanobind, pybind11, Cython, cython-cmake and scikit-build-core. It does not replace or wrap any of them.
@@ -26,10 +35,12 @@ Tools, each independent of the others and each reading the same settings:
 | `version` | one source of truth for the project version, git tags | **[done]** |
 | settings | `polybind.toml` / `[tool.polybind]` | **[done]**, being revised (section 3) |
 | `deps` | native dependency declaration, resolution, lock | **[done]**: settings, lock, CMake resolver, record (M2, M3) |
-| build plugin | puts the declared dependencies into the build and runtime requirements | **[proposed]** + **[unverified]** |
+| build plugin | puts the declared dependencies into the build and runtime requirements | **[done]** (section 7.2) |
 | `bundle` | ships a dependency's shared library inside our wheel: `polybind_install_dep()` in CMake, the report `polybind bundle` | **[implemented]** (section 8) |
 | `dispatch` | C++ headers: one Python name for a function that works on several kinds of data (section 15) | **[done]**, nanobind backend |
 | `vendor` | copies the dispatch headers and their CMake config into a project, with a stamp | **[done]** |
+| `sync`, `upgrade`, `repair` | keep the vendored copy and lock current; repair wheels | **[done]** (section 16) |
+| `init` | adopts polybind in an existing project | **[done]** (section 18) |
 
 Non-goals:
 
@@ -43,9 +54,9 @@ Non-goals:
 2. **Tools do not import each other.** They share only the settings loader.
 3. **A project that has no polybind settings never needs a TOML reader.** `polybind version` works there as before.
 4. **Every option has a default.** A dependency written as `[deps.liburlparser]` alone is valid. **[decided]**
-5. **Every file has one writer.** Humans write `polybind.toml`; only `polybind deps record` writes `polybind.lock`.
+5. **What is wanted is written by hand, what was done is written by the tool.** Humans write `polybind.toml`; only polybind writes `polybind.lock`. `init` and `deps add/remove` edit the settings on request (sections 17 and 18).
 6. **Errors name the file and the key** and suggest the closest valid key. Warnings are for things that can still work.
-7. Python: `requires-python >= 3.8`; on Python < 3.11 `tomli` is installed automatically. **[decided]**
+7. Python: `requires-python >= 3.9`; on Python < 3.11 `tomli` is installed automatically. **[decided]**
 
 ## 3. Files and precedence
 
@@ -53,7 +64,7 @@ Non-goals:
 |---|---|---|
 | `polybind.toml` | a human | settings and dependencies; keys at top level |
 | `[tool.polybind]` in `pyproject.toml` | a human | the same keys, one level down |
-| `polybind.lock` | `deps record` only | the pinned tag and provider per dependency; a separate file, never inside `pyproject.toml` **[decided]** |
+| `polybind.lock` | polybind only (`deps record`, `deps remove`, `vendor --deps`, `sync`) | the pinned tag and provider per dependency, resolved settings, vendored file hashes; a separate file, never inside `pyproject.toml` **[decided]** |
 
 Precedence, later wins, merged key by key: `[tool.polybind]` < `polybind.toml` < command line.
 
@@ -61,7 +72,7 @@ Precedence, later wins, merged key by key: `[tool.polybind]` < `polybind.toml` <
 
 Key names use dashes (`tag-format`, `version-spec`), like pyproject and ruff. **[decided]**
 
-Top level keys: `schema` (integer, must be `1` when present), and the sections `version`, `wrap`, `deps`, `optional-deps`. An unknown section or key is an error with a suggestion. **[done]** for the mechanism.
+Top level keys: `schema` (integer, must be `1` when present), and the sections `version`, `wrap`, `deps`, `optional-deps`, `vendor` (section 16). An unknown section or key is an error with a suggestion. **[done]** for the mechanism.
 
 sdist: `pyproject.toml` is always in an sdist; `polybind.toml` and `polybind.lock` must be listed (scikit-build-core: `sdist.include`), otherwise a build from the sdist loses its requirements. Putting everything in `[tool.polybind]` avoids this, except for `polybind.lock`.
 
@@ -391,26 +402,37 @@ Tested with real CMake, pip, uv 0.11 and git on Linux; see `tests/test_resolver.
 
 One parser (`polybind/cli.py`); every tool registers itself with `add_parser` in its own module. Rules: every command and sub-command has `-h`; `polybind` alone prints the help; there is no command-less form (`polybind INPUT.pyi` is an error that says `polybind wrap INPUT.pyi`); a mistyped command is suggested; a problem the user can fix is a `PolybindError`, printed as `polybind: error: ...` with exit 2, and never a traceback. Exit codes: 0 success, 1 a check that did not pass, 2 user error, 3 a bug in the generator.
 
-| command | state |
+| command | section |
 |---|---|
-| `polybind wrap INPUT.pyi [options]` | **[done]**: was `polybind gen INPUT.pyi`, before that `polybind INPUT.pyi` |
-| `polybind cmake-dir` | **[done]** |
-| `polybind vendor DIR [--check]` | **[done]**: section 15 |
-| `polybind --version` | exists |
-| `polybind version ...` | **[done]** |
-| `polybind config` | **[done]**: effective settings and their sources |
-| `polybind deps validate` | **[done]**: settings, dependencies and lock |
-| `polybind deps list [--json]` | **[done]**: the dependencies with every default filled in |
-| `polybind deps requirements --kind K` | **[done]** |
-| `polybind deps install [--all] [--kind K] [-- ARGS]` | **[done]**: 7.3 |
-| `polybind deps export` | **[done]**: the JSON the CMake resolver reads |
-| `polybind deps record --build-dir DIR` | **[done]** |
-| `polybind cmake-dir` | **[done]** |
+| `polybind init` | 18 |
+| `polybind version ...` | 4 |
+| `polybind deps add\|remove` | 17 |
+| `polybind deps validate\|list\|requirements\|install\|export\|record` | 5 to 7, 9, 10 |
+| `polybind config` | 3 |
+| `polybind sync` | 16 |
+| `polybind upgrade` | 16 |
+| `polybind repair` | 16 |
+| `polybind vendor DIR [--check] [--deps]` | 15 |
+| `polybind bundle` | 8 |
+| `polybind cmake-dir` | 10 |
+| `polybind wrap INPUT.pyi` | was `gen` |
+| `polybind --version` |  |
+
+All are **[done]**.
 
 ## 12. Repository and tests
 
-- `polybind/config.py` settings, `polybind/version.py`, `polybind/deps.py` model, validation, requirements, `polybind/lock.py`, `polybind/cmake/PolybindDeps.cmake`.
-- Everything is built and run through CMake: `cmake -S . -B build && ctest` runs ruff and pytest. No direct pytest or ruff calls in the workflow.
+| path in `polybind/` | content |
+|---|---|
+| `cli.py`, `errors.py`, `__main__.py` | command line |
+| `config.py`, `edit.py`, `init.py` | settings, editing them, adoption |
+| `version.py`, `hatch_plugin.py` | versions |
+| `deps.py`, `install.py`, `lock.py`, `metadata.py` | dependencies, lock, build plugin |
+| `vendor.py`, `sync.py`, `repair.py`, `bundle.py` | vendoring and wheels |
+| `core.py`, `wrap.py` | `wrap` |
+| `cmake/`, `include/` | CMake modules and C++ headers |
+
+- Everything is built and run through CMake: `cmake -S . -B build && ctest --test-dir build` runs ruff and pytest. No direct pytest or ruff calls in the workflow.
 - Every rule above that says "error" has a test that triggers it.
 
 ## 13. Milestones
@@ -432,7 +454,7 @@ One parser (`polybind/cli.py`); every tool registers itself with `add_parser` in
 4. `targets` default `<name>::<name>`, section 5.1.
 5. `runtime = true` requires the python provider, section 5.1 rule 5.
 6. A locked provider that cannot deliver: warning or error, section 9.
-7. Does the plugin mechanism of section 7.2 work at all.
+7. ~~Does the plugin mechanism of section 7.2 work at all.~~ It does (7.2).
 8. `polybind build`: what it would add to `python -m build` (a gate: `deps validate`, `version check`?). Nothing is written until that is decided.
 
 ## 15. C++ dispatch helpers and `polybind vendor` **[done]**, nanobind backend only
@@ -504,7 +526,7 @@ Nothing else in the file changes. The result is parsed, validated and compared w
 Targets are never guessed: without `--target` the command fails and lists those that an installed package declares.
 `add` installs nothing. Not done yet: a package that declares its own targets, git URL and run-time need.
 
-## 16. `polybind init` **[done]**, run on Linux only
+## 18. `polybind init` **[done]**, run on Linux only
 
 `polybind init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
 

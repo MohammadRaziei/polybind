@@ -6,6 +6,11 @@ the settings files).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Python 3.9 or newer is required. On 3.8 `deps export` and `wrap` crashed.
+- README, `spec.md` and `handoff.md` rewritten and brought up to date.
+
 ## [0.13.0] - 2026-12-27
 
 ### Added
