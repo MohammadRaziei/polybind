@@ -503,3 +503,14 @@ when there is one, else into `[tool.polybind]` of `pyproject.toml`; `deps remove
 Nothing else in the file changes. The result is parsed, validated and compared with what was meant before it is written.
 Targets are never guessed: without `--target` the command fails and lists those that an installed package declares.
 `add` installs nothing. Not done yet: a package that declares its own targets, git URL and run-time need.
+
+## 16. `polybind init` **[done]**, run on Linux only
+
+`polybind init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch]`, for a project that has a `pyproject.toml`. It only inserts text, and refuses a layout it cannot edit safely.
+
+- `polybind>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `deps = true`); a commented `[deps.mylib]` template.
+- Version: only in a header, it becomes dynamic (scikit-build-core or hatchling). Only in `pyproject.toml`: left there. Both and equal: reported. Both and different: an error, nothing is written.
+- cibuildwheel `before-build` and `repair-wheel-command` are always added; a table that already has one gets a comment above it.
+- CMake files are not edited.
+
+`polybind repair` and a wheel without `bundle.json` (section 8), decided by the settings in the current directory: no run-time dependency, repaired silently; one (also in a group), an error; no settings, a warning.

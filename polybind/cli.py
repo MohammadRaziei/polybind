@@ -4,6 +4,7 @@ polybind.cli
 The command line: one parser, one command per tool. Every tool lives in its own module and
 registers itself with ``add_parser``; this module only builds the root parser and runs.
 
+    polybind init      :mod:`polybind.init`     add polybind to an existing project
     polybind version   :mod:`polybind.version`  show, change and tag the project version
     polybind deps      :mod:`polybind.deps`     native dependencies
     polybind config    :mod:`polybind.config`   the effective settings
@@ -53,7 +54,7 @@ def _cmake_dir(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from polybind import bundle, config, deps, repair, sync, vendor, version, wrap
+    from polybind import bundle, config, deps, init, repair, sync, vendor, version, wrap
 
     parser = argparse.ArgumentParser(
         prog="polybind",
@@ -66,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {_get_version()}")
     subs = parser.add_subparsers(title="commands", dest="command", required=True)
+    init.add_parser(subs)
     version.add_parser(subs)
     deps.add_parser(subs)
     config.add_parser(subs)

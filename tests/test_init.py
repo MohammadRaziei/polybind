@@ -1,0 +1,165 @@
+"""``polybind init``: adopting polybind in an existing project."""
+
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from polybind.cli import main
+from polybind.config import read_toml
+from polybind.errors import PolybindError
+from polybind.repair import runtime_libraries
+
+HEADER = "#define DEMO_VERSION_MAJOR 1\n#define DEMO_VERSION_MINOR 2\n#define DEMO_VERSION_PATCH 3\n"
+BUILD = '[build-system]\nrequires = ["scikit-build-core"]\nbuild-backend = "scikit_build_core.build"\n\n'
+PROJECT = '[project]\nname = "demo"\n'
+
+
+def _project(root: Path, pyproject: str = BUILD + PROJECT, header: bool = True) -> Path:
+    (root / "pyproject.toml").write_bytes(pyproject.encode())
+    if header:
+        (root / "include").mkdir()
+        (root / "include" / "version.hpp").write_text(HEADER)
+    return root
+
+
+def _init(root: Path, *options: str) -> int:
+    return main(["init", "--root", str(root), *options])
+
+
+def test_adds_everything_and_the_second_run_adds_nothing(tmp_path: Path) -> None:
+    assert _init(_project(tmp_path)) == 0
+    first = (tmp_path / "pyproject.toml").read_bytes()
+    data = read_toml(tmp_path / "pyproject.toml")
+    assert data["build-system"]["requires"][1].startswith("polybind>=")
+    assert data["project"]["dynamic"] == ["version"]
+    assert data["tool"]["dynamic-metadata"] == [{"provider": "polybind.metadata"}]
+    assert data["tool"]["polybind"] == {"schema": 1, "vendor": {"path": "cmake/vendor", "deps": True}}
+    assert data["tool"]["cibuildwheel"]["repair-wheel-command"] == "polybind repair -w {dest_dir} {wheel}"
+    assert "polybind[repair]>=" in data["tool"]["cibuildwheel"]["before-build"]
+    assert b"# [tool.polybind.deps.mylib]" in first
+    assert (tmp_path / "cmake/vendor/polybind/PolybindDeps.cmake").is_file()
+    assert _init(tmp_path) == 0
+    assert (tmp_path / "pyproject.toml").read_bytes() == first
+    assert main(["sync", "--check", "--root", str(tmp_path)]) == 0
+
+
+def test_existing_commands_are_kept_and_the_suggestion_is_a_comment(tmp_path: Path) -> None:
+    own = ('\n[tool.cibuildwheel]\nbefore-build = "make deps"\ntest-command = "pytest"\n'
+           '\n[tool.cibuildwheel.windows]\nrepair-wheel-command = "mine {wheel}"\n')
+    assert _init(_project(tmp_path, BUILD + PROJECT + own)) == 0
+    text = (tmp_path / "pyproject.toml").read_text()
+    table = read_toml(tmp_path / "pyproject.toml")["tool"]["cibuildwheel"]
+    assert table["before-build"] == "make deps"
+    assert table["test-command"] == "pytest"
+    assert table["windows"] == {"repair-wheel-command": "mine {wheel}"}
+    assert table["repair-wheel-command"].startswith("polybind repair")  # the other platforms
+    assert "# before-build = 'make deps && pip install \"polybind[repair]>=" in text
+    windows = text.split("[tool.cibuildwheel.windows]")[1]
+    assert '# repair-wheel-command = "polybind repair' in windows.split("\nrepair-wheel-command")[0]
+    assert _init(tmp_path) == 0
+    assert (tmp_path / "pyproject.toml").read_text() == text
+
+
+@pytest.mark.parametrize("requires", [
+    '[\n    "scikit-build-core",  # the ] backend\n    "nanobind"  # last\n]',
+    '["scikit-build-core", "pkg[extra]",]',
+    "[]",
+])
+def test_the_requirement_is_added_to_any_array_layout(tmp_path: Path, requires: str) -> None:
+    pyproject = f'[build-system]\nrequires = {requires}\nbuild-backend = "scikit_build_core.build"\n\n{PROJECT}'
+    old = read_toml(_project(tmp_path, pyproject) / "pyproject.toml")["build-system"]["requires"]
+    assert _init(tmp_path) == 0
+    new = read_toml(tmp_path / "pyproject.toml")["build-system"]["requires"]
+    assert new[:-1] == old
+    assert new[-1].startswith("polybind>=")
+
+
+def test_crlf_stays_and_dry_run_writes_nothing(tmp_path: Path) -> None:
+    _project(tmp_path, (BUILD + PROJECT).replace("\n", "\r\n"))
+    before = (tmp_path / "pyproject.toml").read_bytes()
+    assert _init(tmp_path, "--dry-run") == 0
+    assert (tmp_path / "pyproject.toml").read_bytes() == before
+    assert not (tmp_path / "cmake").exists()
+    assert not (tmp_path / "polybind.lock").exists()
+    assert _init(tmp_path) == 0
+    after = (tmp_path / "pyproject.toml").read_bytes()
+    assert after.count(b"\n") == after.count(b"\r\n")
+
+
+def test_two_different_versions_change_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _project(tmp_path, BUILD + PROJECT + 'version = "9.0.0"\n')
+    before = (tmp_path / "pyproject.toml").read_bytes()
+    assert _init(tmp_path) == 2
+    assert "make them agree" in capsys.readouterr().err
+    assert (tmp_path / "pyproject.toml").read_bytes() == before
+
+
+def test_the_same_version_twice_is_only_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _init(_project(tmp_path, BUILD + PROJECT + 'version = "1.2.3"\n')) == 0
+    project = read_toml(tmp_path / "pyproject.toml")["project"]
+    assert project == {"name": "demo", "version": "1.2.3"}
+    assert "to keep only the header" in capsys.readouterr().out
+
+
+def test_without_a_header_the_version_is_not_touched(tmp_path: Path) -> None:
+    assert _init(_project(tmp_path, BUILD + PROJECT + 'version = "4.0.0"\n', header=False)) == 0
+    data = read_toml(tmp_path / "pyproject.toml")
+    assert data["project"] == {"name": "demo", "version": "4.0.0"}
+    assert "dynamic-metadata" not in data["tool"]
+
+
+def test_no_deps_and_polybind_toml(tmp_path: Path) -> None:
+    (tmp_path / "polybind.toml").write_text("schema = 1\n")
+    assert _init(_project(tmp_path), "--no-deps") == 0
+    assert read_toml(tmp_path / "polybind.toml") == {"schema": 1, "vendor": {"path": "cmake/vendor"}}
+    assert "polybind" not in read_toml(tmp_path / "pyproject.toml")["tool"]
+    assert "deps.mylib" not in (tmp_path / "polybind.toml").read_text()
+    assert not (tmp_path / "cmake/vendor/polybind/PolybindDeps.cmake").exists()
+
+
+def test_no_pyproject_is_an_error(tmp_path: Path) -> None:
+    assert _init(tmp_path) == 2
+
+
+def _bare_wheel(tmp_path: Path) -> Path:
+    wheel = tmp_path / "demo-1.0-cp311-cp311-manylinux_2_28_x86_64.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("demo/__init__.py", "")
+    return wheel
+
+
+DEP = '[{table}.lib]\ntargets = ["lib::lib"]\nruntime = {runtime}\npython.package = "lib"\n'
+
+
+@pytest.mark.parametrize("settings", ["schema = 1\n", DEP.format(table="deps", runtime="false")])
+def test_a_wheel_without_a_report_is_fine_without_runtime_dependencies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], settings: str
+) -> None:
+    (tmp_path / "polybind.toml").write_text(settings)
+    assert runtime_libraries(_bare_wheel(tmp_path), tmp_path) == []
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("table", ["deps", "optional-deps.extra"])
+def test_a_wheel_without_a_report_is_refused_with_a_runtime_dependency(tmp_path: Path, table: str) -> None:
+    (tmp_path / "polybind.toml").write_text(DEP.format(table=table, runtime="true"))
+    with pytest.raises(PolybindError, match="lib is a run-time dependency"):
+        runtime_libraries(_bare_wheel(tmp_path), tmp_path)
+
+
+def test_a_wheel_without_a_report_and_without_settings_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # the default is the current directory
+    assert runtime_libraries(_bare_wheel(tmp_path)) == []
+    assert "warning" in capsys.readouterr().err
+
+
+def test_repair_reads_the_settings_of_the_current_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "polybind.toml").write_text(DEP.format(table="deps", runtime="true"))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(PolybindError, match="run-time dependency"):
+        runtime_libraries(_bare_wheel(tmp_path))

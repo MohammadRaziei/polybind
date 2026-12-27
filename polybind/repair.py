@@ -12,20 +12,38 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
+from polybind.config import load_config
+from polybind.deps import load_dependencies
 from polybind.errors import PolybindError
 
 _MACOS_ARCHS = {"universal2": "x86_64,arm64", "x86_64": "x86_64", "arm64": "arm64"}
 
 
-def runtime_libraries(wheel: Path) -> list[str]:
+def _without_report(wheel: str, root: Path) -> None:
+    """A wheel with no ``bundle.json``: whether that is fine depends on the settings of the project in ``root``."""
+    config = load_config(root)
+    if not config.sources:
+        print(f"polybind repair: warning: {wheel} has no polybind_runtime/bundle.json and {root} has no polybind settings: "
+              "every library is copied into the wheel", file=sys.stderr)
+        return
+    deps = load_dependencies(config)
+    found = [d.name for table in (deps.deps, *deps.groups.values()) for d in table.values() if d.runtime]
+    if found:
+        raise PolybindError(f"{wheel}: no polybind_runtime/bundle.json, but {', '.join(found)} is a run-time dependency whose "
+                            "libraries must stay out of the wheel; call polybind_package() in CMake")
+
+
+def runtime_libraries(wheel: Path, root: Path | None = None) -> list[str]:
+    root = root or Path.cwd()
     try:
         with zipfile.ZipFile(wheel) as archive:
             reports = [n for n in archive.namelist() if n.endswith("polybind_runtime/bundle.json")]
             if not reports:
-                raise PolybindError(f"{wheel.name}: no polybind_runtime/bundle.json (is polybind_package() in the build?)")
+                _without_report(wheel.name, root)
             data = [json.loads(archive.read(n)) for n in reports]
     except (OSError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
         raise PolybindError(f"{wheel}: cannot be read ({exc})") from exc

@@ -210,6 +210,17 @@ pip install polybind
 
 ---
 
+## Adopt polybind in an existing project
+
+```console
+$ polybind init --dry-run   # what would change
+$ polybind init             # [--no-deps] [--no-dispatch] [--root DIR]
+```
+
+It adds to `pyproject.toml` (or `polybind.toml`), never changing what you wrote; where `before-build` or
+`repair-wheel-command` already exists, the suggestion is a comment above it. A version that is only in a header becomes
+dynamic. Then it runs `polybind sync` and prints the CMake lines to add.
+
 ## Quick start
 
 ### 1 — Expose your C++ templates

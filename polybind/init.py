@@ -1,0 +1,307 @@
+"""
+polybind.init
+~~~~~~~~~~~~~
+``polybind init``: adopt polybind in a project that already has a ``pyproject.toml`` (and usually CMake).
+
+Only text is added; what is written by hand is never changed. Where a setting already exists, the suggestion is put
+beside it as a comment. CMake files are not edited: the lines to add are printed. Running it twice adds nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from polybind import sync, vendor
+from polybind.config import CONFIG_FILE, PYPROJECT_FILE, load_config, read_toml
+from polybind.errors import PolybindError
+from polybind.version import HeaderSource, _header_candidates, detect_source
+
+_MARK = "# polybind init:"
+_KEY = r"""(?:[A-Za-z0-9_-]+|"[^"\n]*"|'[^'\n]*')"""
+_HEADER = re.compile(rf"^\s*\[\[?\s*({_KEY}(?:\s*\.\s*{_KEY})*)\s*\]\]?\s*(?:#.*)?$")
+_TOKEN = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\'|\#[^\n]*|[\[\]{},]|\s+|[^\s"\'#\[\]{},]+')
+_POLYBIND = re.compile(r"^\s*polybind(?![A-Za-z0-9._-])", re.IGNORECASE)
+
+_DEPS_TEMPLATE = """\
+{mark} a native dependency; uncomment and edit (or: polybind deps add NAME --target NAME::NAME)
+# [{p}deps.mylib]
+# version-spec = "~=1.0"
+# targets = ["mylib::mylib"]
+# runtime = true   # also needs "dependencies" in [project].dynamic and the polybind.metadata provider
+#
+# [{p}deps.mylib.python]
+# package = "mylib"
+#
+# [{p}deps.mylib.fetch]
+# url = "https://github.com/user/mylib.git\""""
+
+
+def _table_of(line: str) -> str | None:
+    match = _HEADER.match(line)
+    return ".".join(k.strip("\"'") for k in re.findall(_KEY, match[1])) if match else None
+
+
+class Document:
+    """A TOML file as text, edited only by inserting."""
+
+    def __init__(self, text: str) -> None:
+        self.newline = "\r\n" if "\r\n" in text else "\n"
+        self.text = text.replace("\r\n", "\n")
+
+    def tables(self) -> Iterator[tuple[str, int, int]]:
+        """``(name, start of the header line, end of the table)``; the name of the top level is ``""``."""
+        name, start, offset, depth = "", 0, 0, 0
+        for line in self.text.splitlines(keepends=True):
+            found = _table_of(line.rstrip("\n")) if depth == 0 else None
+            if found is not None:
+                yield name, start, offset
+                name, start = found, offset
+            else:
+                for token in _TOKEN.findall(line):  # a "[x]" inside a multiline array is not a header
+                    depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(token, 0)
+            offset += len(line)
+        yield name, start, offset
+
+    def key(self, table: str, key: str) -> re.Match[str] | None:
+        """The ``key =`` of ``table``."""
+        pattern = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=[ \t]*")
+        for name, start, end in self.tables():
+            if name == table and (match := pattern.search(self.text, start, end)):
+                return match
+        return None
+
+    def insert(self, at: int, piece: str) -> None:
+        self.text = self.text[:at] + piece + self.text[at:]
+
+    def under(self, table: str, lines: str) -> None:
+        """Put ``lines`` right below the header of ``table``, which is added at the end when it is not there."""
+        for name, start, _ in self.tables():
+            if name == table and table:
+                at = self.text.find("\n", start)
+                if at < 0:
+                    self.text += "\n"
+                    at = len(self.text) - 1
+                self.insert(at + 1, lines + "\n")
+                return
+        self.append(f"[{table}]\n{lines}")
+
+    def append(self, block: str) -> None:
+        head = self.text.rstrip("\n")
+        self.text = (head + "\n\n" if head else "") + block + "\n"
+
+    def add_item(self, table: str, key: str, value: str) -> bool:
+        """Add a string to the array ``key`` of ``table``; False when there is no such array."""
+        match = self.key(table, key)
+        if not match or not self.text.startswith("[", match.end()):
+            return False
+        depth, last = 0, None
+        for token in _TOKEN.finditer(self.text, match.end()):
+            char = token[0]
+            if char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+                if depth == 0:
+                    break
+            if not char.isspace() and not char.startswith("#"):
+                last = token
+        else:
+            return False
+        assert last is not None
+        close = token.start()
+        item = json.dumps(value) if '"' not in value else f"'{value}'"
+        if "\n" not in self.text[match.end() : close]:
+            comma = "" if last[0] == "[" else (" " if last[0] == "," else ", ")
+            self.insert(close, comma + item)
+            return True
+        line = self.text.rfind("\n", 0, close) + 1
+        previous = self.text.rfind("\n", 0, last.start()) + 1
+        indent = re.match(r"[ \t]*", self.text[previous:])[0] if last[0] != "[" else "    "  # type: ignore[index]
+        self.insert(line, f"{indent}{item},\n")
+        if last[0] not in "[,":
+            self.insert(last.end(), ",")
+        return True
+
+
+def _toml(text: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "trial.toml"
+        path.write_bytes(text.encode("utf-8"))
+        return read_toml(path)
+
+
+def _keeps(old: Any, new: Any) -> bool:
+    """Whether everything of ``old`` is still in ``new`` (arrays may have grown at the end)."""
+    if isinstance(old, dict):
+        return isinstance(new, dict) and all(k in new and _keeps(v, new[k]) for k, v in old.items())
+    if isinstance(old, list):
+        return isinstance(new, list) and len(new) >= len(old) and all(map(_keeps, old, new))
+    return bool(old == new)
+
+
+def _header_version(root: Path, notes: list[str]) -> str | None:
+    file = load_config(root).get("version", "file")
+    if file:
+        source = detect_source(root, Path(file), load_config(root).get("version", "prefix"))
+    else:
+        headers = _header_candidates(root)
+        if len(headers) > 1:
+            names = ", ".join(str(h.relative_to(root).as_posix()) for h in headers)
+            notes.append(f"version: several headers define one ({names}); set version.file")
+        if len(headers) != 1:
+            return None
+        source = detect_source(root, headers[0])
+    return str(source.read()) if isinstance(source, HeaderSource) else None
+
+
+def _version(root: Path, doc: Document, data: dict[str, Any], notes: list[str]) -> None:
+    project = data.get("project", {})
+    static, dynamic = project.get("version"), project.get("dynamic", [])
+    if "version" in dynamic:
+        notes.append("version: already dynamic, left as it is")
+        return
+    header = _header_version(root, notes)
+    if header is None:
+        where = f"pyproject.toml ({static})" if static else "not found"
+        notes.append(f"version: {where}")
+        return
+    if static is not None:
+        if static != header:
+            raise PolybindError(f"the header says version {header}, pyproject.toml says {static}: make them agree first")
+        notes.append(f"version: {header} is in the header and in pyproject.toml; to keep only the header, replace the "
+                     '`version` line of [project] with dynamic = ["version"] and run polybind init again')
+        return
+    backend = data.get("build-system", {}).get("build-backend", "")
+    if not backend.startswith(("scikit_build_core", "hatchling")) or "project" not in data:
+        notes.append(f"version: {header} from the header; a dynamic version needs scikit-build-core or hatchling")
+        return
+    if not doc.add_item("project", "dynamic", "version"):
+        doc.under("project", 'dynamic = ["version"]')
+    if backend.startswith("hatchling"):
+        doc.under("tool.hatch.version", 'source = "polybind"')
+    else:
+        providers = data.get("tool", {}).get("dynamic-metadata", [])
+        if not any(p.get("provider") == "polybind.metadata" for p in providers if isinstance(p, dict)):
+            doc.append('[[tool.dynamic-metadata]]\nprovider = "polybind.metadata"')
+    notes.append(f"version: {header}, read from the header (dynamic)")
+
+
+def _cibuildwheel(doc: Document, requirement: str, notes: list[str]) -> None:
+    before = f'pip install "{requirement}"'
+    repair = "polybind repair -w {dest_dir} {wheel}"
+    for key, command in (("before-build", before), ("repair-wheel-command", repair)):
+        found = []  # (table, the existing value or None)
+        for name, start, end in list(doc.tables()):
+            if name != "tool.cibuildwheel" and not name.startswith("tool.cibuildwheel."):
+                continue
+            match = re.compile(rf"(?m)^[ \t]*{key}[ \t]*=[ \t]*").search(doc.text, start, end)
+            if match:
+                found.append((name, match))
+        for name, match in reversed(found):  # from the end, so the earlier positions stay right
+            block = doc.text[: match.start()].rstrip("\n").rsplit("\n", 2)[-2:]
+            line = doc.text[match.start() : doc.text.find("\n", match.end()) % (len(doc.text) + 1)]
+            if any(b.startswith(_MARK) for b in block) or "polybind repair" in line or "polybind[repair]" in line:
+                continue
+            suggestion = command
+            if key == "before-build":
+                try:
+                    old = _toml(line)[key]
+                except (PolybindError, KeyError):
+                    old = None
+                if isinstance(old, str) and "\n" not in old:
+                    suggestion = f"{old} && {command}"
+            doc.insert(match.start(), f"{_MARK} suggested (merge with the line below)\n# {key} = {_string(suggestion)}\n")
+            notes.append(f"[{name}] already has {key}: a suggestion is in a comment above it")
+        if not any(name == "tool.cibuildwheel" for name, _ in found):
+            doc.under("tool.cibuildwheel", f"{key} = {_string(command)}")
+
+
+def _string(value: str) -> str:
+    return f"'{value}'" if '"' in value and "'" not in value else json.dumps(value)
+
+
+def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
+    """The files to write (path -> new text) and what to tell the user."""
+    pyproject = root / PYPROJECT_FILE
+    if not pyproject.is_file():
+        raise PolybindError(f"{root}: no {PYPROJECT_FILE}; polybind init adds polybind to an existing project")
+    original = pyproject.read_bytes().decode("utf-8")
+    doc, data, notes = Document(original), _toml(original), []
+    requirement = f"polybind>={vendor._own_version()}"
+
+    requires = data.get("build-system", {}).get("requires")
+    if requires is None:
+        notes.append(f'no [build-system] requires: choose a build backend and add "{requirement}" to it')
+    elif not any(_POLYBIND.match(item) for item in requires) and not doc.add_item("build-system", "requires", requirement):
+        notes.append(f'add "{requirement}" to [build-system] requires')
+
+    _version(root, doc, data, notes)
+    _cibuildwheel(doc, f"polybind[repair]>={vendor._own_version()}", notes)
+
+    dotfile = root / CONFIG_FILE
+    own = Document(dotfile.read_bytes().decode("utf-8")) if dotfile.is_file() else doc
+    prefix = "" if dotfile.is_file() else "tool.polybind."
+    config = load_config(root).data
+    if not dotfile.is_file() and "polybind" not in data.get("tool", {}):
+        own.append("[tool.polybind]\nschema = 1")
+    if "path" not in config.get("vendor", {}):
+        lines = 'path = "cmake/vendor"' + ("\ndeps = true" if deps else "")
+        own.under(f"{prefix}vendor", lines)
+    if deps and not config.get("deps") and f"# [{prefix}deps.mylib]" not in own.text:
+        own.append(_DEPS_TEMPLATE.format(mark=_MARK, p=prefix))
+
+    changes = {}
+    for path, document in [(pyproject, doc), *([(dotfile, own)] if own is not doc else [])]:
+        old = path.read_bytes().decode("utf-8")
+        if document.text == old.replace("\r\n", "\n"):
+            continue
+        if not _keeps(_toml(old), _toml(document.text)):
+            raise PolybindError(f"{path.name}: the layout of this file cannot be edited safely; add polybind by hand")
+        changes[path] = document.text.replace("\n", document.newline)
+    return changes, notes
+
+
+def _cmake_lines(path: str, deps: bool, dispatch: bool) -> list[str]:
+    base = f"${{CMAKE_CURRENT_SOURCE_DIR}}/{path}/polybind"
+    lines = []
+    if deps:
+        lines += [f'include("{base}/PolybindDeps.cmake")', 'polybind_deps_load(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")']
+    if dispatch:
+        lines += [f'include("{base}/polybind-config.cmake")', "target_link_libraries(<module> PRIVATE polybind::polybind)"]
+    return lines
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    changes, notes = plan(root, not args.no_deps)
+    for path, text in changes.items():
+        if not args.dry_run:
+            path.write_bytes(text.encode("utf-8"))
+        print(f"{'would change' if args.dry_run else 'changed'} {path.name}")
+    if not args.dry_run:
+        print(f"synced {', '.join(sync.sync(root))}")
+    for note in notes:
+        print(f"note: {note}")
+    config = load_config(root)
+    path = config.get("vendor", "path", "cmake/vendor")
+    lines = _cmake_lines(path, bool(config.get("vendor", "deps", not args.no_deps)), not args.no_dispatch)
+    if lines:
+        print("\nAdd to CMakeLists.txt (it is not edited for you):\n  " + "\n  ".join(lines))
+    return 0
+
+
+def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register ``polybind init``."""
+    text = "add polybind to an existing project (settings, version, cibuildwheel, vendored copy)"
+    p = subs.add_parser("init", help=text, description=text)
+    p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
+    p.add_argument("--dry-run", action="store_true", help="write nothing: say what would change")
+    p.add_argument("--no-deps", action="store_true", help="no native dependency resolver, no template for one")
+    p.add_argument("--no-dispatch", action="store_true", help="do not print the CMake lines of the C++ dispatch helpers")
+    p.set_defaults(func=cmd_init)

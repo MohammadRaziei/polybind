@@ -6,6 +6,16 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-27
+
+### Added
+
+- `polybind init`: adopt polybind in an existing project. It adds the build requirement, the settings, a commented template for a native dependency, the cibuildwheel commands and, when the version is only in a header, a dynamic version; then it runs `sync` and prints the CMake lines. Nothing written by hand is changed.
+
+### Changed
+
+- `polybind repair` accepts a wheel without `polybind_runtime/bundle.json` when the settings have no run-time dependency. With one it still fails; without settings in the current directory it warns.
+
 ## [0.12.1] - 2026-12-27
 
 ### Fixed
