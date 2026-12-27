@@ -10,6 +10,7 @@ the settings files).
 
 ### Added
 
+- `polybind build cpp` and `polybind build python`, with the extra `build-python`.
 - `POLYBIND_DEPS_PROVIDER[_<NAME>]=lock`: use only the provider recorded in `polybind.lock`.
 - `polybind deps update [NAME...]`: lock the newest git tag that `version-spec` allows.
 - `polybind vendor DIR` saves its settings (creating `polybind.toml` if needed) and writes `polybind.lock`; `--no-save` only copies, `--force` overwrites files edited by hand.

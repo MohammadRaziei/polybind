@@ -253,6 +253,20 @@ before-build = 'pip install "polybind[repair]"'
 repair-wheel-command = "polybind repair -w {dest_dir} {wheel}"
 ```
 
+## Build
+
+```bash
+polybind build cpp                      # cmake configure and build, then ctest
+polybind build cpp --provider lock      # with POLYBIND_DEPS_PROVIDER=lock
+polybind build cpp --dry-run            # print the real commands
+pip install "polybind[build-python]"
+polybind build python                   # build the wheel into dist/, then repair it
+```
+
+`cpp` needs `cmake` and `ctest` on `PATH`; options: `--build-dir`, `--config`, `--no-test`, `-D VAR=VALUE`.
+`python` takes `--outdir`, `--no-repair` and `--no-isolation`; `--provider` and `-D` need scikit-build-core.
+Nothing is generated: your `CMakeLists.txt` and build backend stay in charge.
+
 ## Bindings (optional)
 
 ### C++ functions: `polybind/dispatch.hpp`
@@ -333,6 +347,7 @@ PolybindGenerator(Path("_mylib.pyi")).run(output_path=Path("mylib.py"))
 | `config` | effective settings and their sources |
 | `sync`, `upgrade` | keep the vendored copy and the lock up to date |
 | `vendor` | vendor a copy and save it in the settings |
+| `build cpp`, `build python` | build and test with CMake; build and repair the wheel |
 | `repair`, `bundle` | repair a wheel; report what it carries |
 | `cmake-dir` | directory of the CMake modules |
 | `wrap` | one Python class per template group |

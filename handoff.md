@@ -24,7 +24,7 @@ Repository: `github.com/mohammadraziei/polybind`, branch `master`.
 
 1. CI matrix: Windows, macOS, Python 3.9 to 3.13. This is also the only way to verify shipping libraries there.
 2. `[[wrap.stubs]]` for `wrap` (milestone M6).
-3. `polybind build`: undecided (spec 14).
+3. `polybind build` (spec 19): try `build python` on a real native project, and on Windows and macOS.
 4. Dispatch: pybind11 backend; `POLYBIND_LINT` as a setting (spec 15).
 5. Build plugin: groups cannot be selected at build time; minimum scikit-build-core version unknown (spec 7.2).
 6. `deps add`: read targets, Git URL and run-time need from a package that declares them (spec 17).

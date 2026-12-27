@@ -36,6 +36,12 @@ repair = [
     "delocate; sys_platform == 'darwin'",
     "delvewheel; sys_platform == 'win32'",
 ]
+build-python = [
+    "build",
+    "auditwheel; sys_platform == 'linux'",
+    "delocate; sys_platform == 'darwin'",
+    "delvewheel; sys_platform == 'win32'",
+]
 test = ["pytest", "pytest-xdist", "ruff"]       # what `ctest` runs: ruff and pytest (see CMakeLists.txt)
 
 [project.scripts]

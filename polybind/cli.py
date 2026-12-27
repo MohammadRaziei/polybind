@@ -54,7 +54,7 @@ def _cmake_dir(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from polybind import bundle, config, deps, init, repair, sync, vendor, version, wrap
+    from polybind import build, bundle, config, deps, init, repair, sync, vendor, version, wrap
 
     parser = argparse.ArgumentParser(
         prog="polybind",
@@ -80,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_parser(subs)
     vendor.add_parser(subs)
     sync.add_parser(subs)
+    build.add_parser(subs)
     repair.add_parser(subs)
     return parser
 

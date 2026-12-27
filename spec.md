@@ -19,7 +19,7 @@ Nothing in this spec has been run on Windows, macOS, or on Python older than 3.1
 1. Purpose and scope · 2. Principles · 3. Files and precedence · 4. Version · 5. Dependencies · 6. Optional groups ·
 7. Requirements and build plugin · 8. Bundle · 9. Lock · 10. CMake resolver · 11. Command line · 12. Repository and tests ·
 13. Milestones · 14. Open questions · 15. Dispatch helpers and vendor · 16. sync, upgrade, repair · 17. deps add and remove ·
-18. init
+18. init · 19. build
 
 Section numbers are referenced by code and tests: do not renumber them.
 
@@ -415,6 +415,7 @@ One parser (`polybind/cli.py`); every tool registers itself with `add_parser` in
 | command | section |
 |---|---|
 | `polybind init` | 18 |
+| `polybind build cpp\|python` | 19 |
 | `polybind version ...` | 4 |
 | `polybind deps add\|remove\|update` | 17 |
 | `polybind deps validate\|list\|requirements\|install\|export\|record` | 5 to 7, 9, 10 |
@@ -465,7 +466,7 @@ All are **[done]**.
 5. `runtime = true` requires the python provider, section 5.1 rule 5.
 6. A locked provider that cannot deliver: warning or error, section 9.
 7. ~~Does the plugin mechanism of section 7.2 work at all.~~ It does (7.2).
-8. `polybind build`: what it would add to `python -m build` (a gate: `deps validate`, `version check`?). Nothing is written until that is decided.
+8. ~~`polybind build`~~: a thin runner, section 19.
 
 ## 15. C++ dispatch helpers and `polybind vendor` **[done]**, nanobind backend only
 
@@ -552,3 +553,10 @@ tests yet, unlike one written by `deps record`. **[done]**
 - CMake files are not edited.
 
 `polybind repair` and a wheel without `bundle.json` (section 8), decided by the settings in the current directory: no run-time dependency, repaired silently; one (also in a group), an error; no settings, a warning.
+
+## 19. `polybind build` **[done]**, run on Linux only
+
+`build cpp` runs `cmake` (configure, build) and `ctest`; `build python` runs `python -m build --wheel` and `polybind repair`
+(not for a pure wheel). Each command is printed and `--dry-run` runs none. It generates no CMake and adds no settings.
+`--provider` sets `POLYBIND_DEPS_PROVIDER`; for the wheel it needs scikit-build-core. The extra `build-python` holds `build`
+and the repair tool of the platform.
