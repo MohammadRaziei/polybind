@@ -708,6 +708,20 @@ def test_cmake_dir_command() -> None:
 # --------------------------------------------------------------------------- a vendored resolver: no Python at configure time
 
 
+def test_a_moved_tag_runs_none_of_its_code(project: Project) -> None:
+    repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
+    cmake = repo / "CMakeLists.txt"
+    cmake.write_text(cmake.read_text() + '\nfile(WRITE "${CMAKE_BINARY_DIR}/ran.txt" "ran")\n')
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "x"], check=True)
+    subprocess.run(["git", "-C", str(repo), "tag", "-f", "v1.0.0"], check=True)
+    project.write(fetch_toml(repo), FETCHLIB)
+    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", "0" * 40)}))
+    for _ in range(2):  # a second configure of the same build directory must not slip through
+        out = project.configure(check=False)
+        assert out.returncode != 0 and "The tag was moved" in out.stdout + out.stderr
+        assert not list(project.root.rglob("ran.txt"))
+
+
 def test_vendored_resolver_fetches_without_python(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.2.0"])
     toml = fetch_toml(repo)

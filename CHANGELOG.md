@@ -8,6 +8,8 @@ the settings files).
 
 ### Fixed
 
+- The fetch provider checks the commit recorded in `polybind.lock` before the dependency's CMake code runs, not after.
+- The "no tag" message of a pinned build says how to make the first lock entry.
 - `polybind build python` no longer takes a `build/` directory for the `build` package.
 
 ## [0.13.0] - 2026-12-27

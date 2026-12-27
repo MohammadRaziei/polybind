@@ -630,7 +630,8 @@ function(_polybind_deps_provider_fetch name json)
 
     if(POLYBIND_DEPS_PIN)
         if(_locked_tag STREQUAL "")
-            message(STATUS "deps: ${name}: POLYBIND_DEPS_PIN is ON but polybind.lock has no tag for it")
+            message(STATUS "deps: ${name}: POLYBIND_DEPS_PIN is ON but polybind.lock has no tag for it "
+                           "(first build: -DPOLYBIND_DEPS_PIN=OFF, then build the polybind_deps_record target)")
             return()
         endif()
         set(_tag "${_locked_tag}")  # a tag or a commit id, used as it is
@@ -682,7 +683,21 @@ function(_polybind_deps_provider_fetch name json)
     else()
         set(_shallow FALSE)
     endif()
+    # The recorded commit is checked right after the clone and before add_subdirectory: a moved tag must not get to
+    # run any CMake code.
+    set(_verify "")
+    if(POLYBIND_DEPS_PIN AND _locked_commit)
+        set(_script "${CMAKE_BINARY_DIR}/polybind-deps/verify-${name}.cmake")
+        file(WRITE "${_script}"
+            "execute_process(COMMAND git rev-parse HEAD OUTPUT_VARIABLE head OUTPUT_STRIP_TRAILING_WHITESPACE)\n"
+            "if(NOT head STREQUAL \"${_locked_commit}\")\n"
+            "    message(FATAL_ERROR \"deps: ${name}: ${_tag} is at \${head} but polybind.lock recorded ${_locked_commit}.\\n\"\n"
+            "                        \"The tag was moved. Fix the tag, or record the new commit on purpose.\")\n"
+            "endif()\n")
+        set(_verify PATCH_COMMAND "${CMAKE_COMMAND}" -P "${_script}")
+    endif()
     FetchContent_Declare(${name}
+        ${_verify}
         GIT_REPOSITORY "${_url}"
         GIT_TAG "${_tag}"
         GIT_SHALLOW ${_shallow}
