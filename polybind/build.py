@@ -67,7 +67,7 @@ def cmd_python(args: argparse.Namespace) -> int:
         needed.append({"linux": "auditwheel", "darwin": "delocate", "win32": "delvewheel"}.get(sys.platform, "auditwheel"))
     missing = [name for name in needed if importlib.util.find_spec(name) is None]
     if missing and not args.dry_run:
-        raise PolybindError(f"{', '.join(missing)} not installed: pip install \"polybind[build-python]\"")
+        raise PolybindError(f"{', '.join(missing)} not installed: pip install \"polybind[build]\"")
     outdir = (root / args.outdir).resolve()
     with tempfile.TemporaryDirectory() as temporary:
         command = [sys.executable, "-m", "build", "--wheel", "--outdir", temporary]

@@ -259,7 +259,7 @@ repair-wheel-command = "polybind repair -w {dest_dir} {wheel}"
 polybind build cpp                      # cmake configure and build, then ctest
 polybind build cpp --provider lock      # with POLYBIND_DEPS_PROVIDER=lock
 polybind build cpp --dry-run            # print the real commands
-pip install "polybind[build-python]"
+pip install "polybind[build]"
 polybind build python                   # build the wheel into dist/, then repair it
 ```
 

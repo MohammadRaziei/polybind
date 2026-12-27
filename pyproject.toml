@@ -36,7 +36,7 @@ repair = [
     "delocate; sys_platform == 'darwin'",
     "delvewheel; sys_platform == 'win32'",
 ]
-build-python = [
+build = [
     "build",
     "auditwheel; sys_platform == 'linux'",
     "delocate; sys_platform == 'darwin'",

@@ -558,5 +558,5 @@ tests yet, unlike one written by `deps record`. **[done]**
 
 `build cpp` runs `cmake` (configure, build) and `ctest`; `build python` runs `python -m build --wheel` and `polybind repair`
 (not for a pure wheel). Each command is printed and `--dry-run` runs none. It generates no CMake and adds no settings.
-`--provider` sets `POLYBIND_DEPS_PROVIDER`; for the wheel it needs scikit-build-core. The extra `build-python` holds `build`
+`--provider` sets `POLYBIND_DEPS_PROVIDER`; for the wheel it needs scikit-build-core. The extra `build` holds `build`
 and the repair tool of the platform.
