@@ -135,6 +135,10 @@ def cmd_add(args: argparse.Namespace) -> int:
     if not args.dry_run:
         extra = " (and polybind sync)" if load_config(root).get("vendor", "deps") else ""
         print(f"\nadded to {path.name}. Next: polybind deps install, build, then polybind deps record{extra}")
+        if _parsed_block(block, [*prefix, *group, name]).get("runtime"):
+            targets = " ".join(args.target)
+            print(f"\nA run-time dependency also needs, in CMakeLists.txt:\n  polybind_resolve_dep({name})\n"
+                  f"  target_link_libraries(<module> PRIVATE {targets})\n  polybind_package(<package-dir> TARGET <module>)")
     return 0
 
 

@@ -201,3 +201,24 @@ def test_an_older_requirement_points_to_upgrade(tmp_path: Path, capsys: pytest.C
     assert _init(_project(tmp_path, build + PROJECT)) == 0
     assert "see polybind upgrade" in capsys.readouterr().out
     assert read_toml(tmp_path / "pyproject.toml")["build-system"]["requires"][1] == "polybind>=0.1"
+
+
+@pytest.mark.parametrize(("backend", "printed"), [('"pybind11>=2.12"', False), ('"pybind11", "nanobind"', True), ('"nanobind"', True)])
+def test_the_dispatch_lines_are_only_for_nanobind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], backend: str, printed: bool
+) -> None:
+    build = BUILD.replace('"scikit-build-core"', f'"scikit-build-core", {backend}')
+    assert _init(_project(tmp_path, build + PROJECT)) == 0
+    out = capsys.readouterr().out
+    assert ("polybind::polybind" in out) is printed
+    assert ("nanobind only" in out) is not printed
+
+
+@pytest.mark.parametrize("runtime", [True, False])
+def test_deps_add_says_what_a_runtime_dependency_needs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], runtime: bool
+) -> None:
+    (tmp_path / "polybind.toml").write_text("schema = 1\n")
+    options = ["--runtime"] if runtime else []
+    assert main(["deps", "add", "lib", "--target", "lib::lib", "--root", str(tmp_path), *options]) == 0
+    assert ("polybind_package(<package-dir>" in capsys.readouterr().out) is runtime

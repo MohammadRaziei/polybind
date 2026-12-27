@@ -15,7 +15,8 @@ the settings files).
 - `polybind deps update [NAME...]`: lock the newest git tag that `version-spec` allows.
 - `polybind vendor DIR` saves its settings (creating `polybind.toml` if needed) and writes `polybind.lock`; `--no-save` only copies, `--force` overwrites files edited by hand.
 - `polybind.lock` records its settings file; writing a lock whose settings file is missing is an error.
-- `polybind init`: adopt polybind in an existing project. It adds the build requirement, the settings, a commented template for a native dependency, the cibuildwheel commands and, when the version is only in a header, a dynamic version; then it runs `sync` and prints the CMake lines. Nothing written by hand is changed. An initialised project is refused; `--add-missing` adds what is not there.
+- `polybind init`: adopt polybind in an existing project. It adds the build requirement, the settings, a commented template for a native dependency, the cibuildwheel commands and, when the version is only in a header, a dynamic version; then it runs `sync` and prints the CMake lines (without the dispatch helpers for a pybind11 project). Nothing written by hand is changed. An initialised project is refused; `--add-missing` adds what is not there.
+- `polybind deps add --runtime` prints the CMake lines a run-time dependency needs.
 
 ### Changed
 

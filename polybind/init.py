@@ -281,6 +281,12 @@ def _cmake_lines(path: str, deps: bool, dispatch: bool) -> list[str]:
     return lines
 
 
+def _pybind11_only(root: Path) -> bool:
+    requires = read_toml(root / PYPROJECT_FILE).get("build-system", {}).get("requires", [])
+    names = {re.split(r"[^A-Za-z0-9._-]", item.strip(), maxsplit=1)[0].lower() for item in requires}
+    return "pybind11" in names and "nanobind" not in names
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     config = load_config(root)
@@ -301,7 +307,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"synced {', '.join(sync.sync(root))}")
     for note in notes:
         print(f"note: {note}")
-    lines = _cmake_lines(path or "cmake/vendor", deps, not args.no_dispatch)
+    dispatch = not args.no_dispatch
+    if dispatch and _pybind11_only(root):
+        dispatch = False
+        print("note: the C++ dispatch helpers are for nanobind only; their CMake lines are left out")
+    lines = _cmake_lines(path or "cmake/vendor", deps, dispatch)
     if lines:
         print("\nAdd to CMakeLists.txt (it is not edited for you):\n  " + "\n  ".join(lines))
     return 0
