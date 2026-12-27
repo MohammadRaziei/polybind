@@ -299,10 +299,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     # before anything is written: a vendored file that was changed by hand stops the whole command
     target = root / (path or "cmake/vendor") / "polybind"
     sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
-    for path, text in changes.items():
+    for file, text in changes.items():
         if not args.dry_run:
-            path.write_bytes(text.encode("utf-8"))
-        print(f"{'would change' if args.dry_run else 'changed'} {path.name}")
+            file.write_bytes(text.encode("utf-8"))
+        print(f"{'would change' if args.dry_run else 'changed'} {file.name}")
     if not args.dry_run:
         print(f"synced {', '.join(sync.sync(root))}")
     for note in notes:

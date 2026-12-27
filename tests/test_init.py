@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
+import shutil
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -222,3 +226,43 @@ def test_deps_add_says_what_a_runtime_dependency_needs(
     options = ["--runtime"] if runtime else []
     assert main(["deps", "add", "lib", "--target", "lib::lib", "--root", str(tmp_path), *options]) == 0
     assert ("polybind_package(<package-dir>" in capsys.readouterr().out) is runtime
+
+
+def _native_tools_missing() -> str | None:
+    if not shutil.which("cmake"):
+        return "cmake is not installed"
+    if not any(shutil.which(c) for c in ("c++", "g++", "clang++", "cl")):
+        return "no C++ compiler"
+    return None if importlib.util.find_spec("nanobind") else "nanobind is not installed"
+
+
+@pytest.mark.native
+@pytest.mark.parametrize("options", [(), ("--no-deps",)])
+def test_the_printed_cmake_lines_build(tmp_path: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]) -> None:
+    """Paste what `init` prints into a CMakeLists.txt, as a new user does, and build it."""
+    reason = _native_tools_missing()
+    if reason:
+        pytest.skip(reason)
+    assert _init(_project(tmp_path), *options) == 0
+    printed = capsys.readouterr().out.split("(it is not edited for you):\n")[1].strip().splitlines()
+    lines = [line.strip().replace("<module>", "demo") for line in printed]
+    links = [line for line in lines if line.startswith("target_link_libraries")]
+    assert links
+    (tmp_path / "CMakeLists.txt").write_text("\n".join([
+        "cmake_minimum_required(VERSION 3.20)",
+        "project(demo LANGUAGES CXX)",
+        "find_package(Python 3 COMPONENTS Interpreter Development.Module REQUIRED)",
+        'execute_process(COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir OUTPUT_VARIABLE NB OUTPUT_STRIP_TRAILING_WHITESPACE)',
+        'find_package(nanobind CONFIG REQUIRED PATHS "${NB}" NO_DEFAULT_PATH)',
+        *[line for line in lines if line not in links],
+        "nanobind_add_module(demo NB_STATIC demo.cpp)",
+        "set_target_properties(demo PROPERTIES CXX_STANDARD 17)",
+        *links,
+    ]) + "\n", encoding="utf-8")
+    (tmp_path / "demo.cpp").write_text(
+        "#include <polybind/nanobind.hpp>\nNB_MODULE(demo, m) { m.attr(\"one\") = 1; }\n", encoding="utf-8")
+    generator = ["-G", "Ninja"] if shutil.which("ninja") and sys.platform != "win32" else []
+    for command in (["-S", str(tmp_path), "-B", str(tmp_path / "out"), f"-DPython_EXECUTABLE={sys.executable}", *generator],
+                    ["--build", str(tmp_path / "out"), "--config", "Release"]):
+        done = subprocess.run(["cmake", *command], capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout + done.stderr
