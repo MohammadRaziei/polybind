@@ -1,6 +1,8 @@
 # polybind
 
-> Write C++. Bind it if you want. Distribute it through PyPI or Git. Reuse it from C++ or Python.
+> Python-powered. Python-optional.
+
+Share native C++ libraries through PyPI or Git, and use them from plain CMake.
 
 [![CI](https://github.com/mohammadraziei/polybind/actions/workflows/wheel.yaml/badge.svg)](https://github.com/mohammadraziei/polybind/actions/workflows/wheel.yaml)
 [![PyPI](https://img.shields.io/pypi/v/polybind)](https://pypi.org/project/polybind/)
@@ -13,10 +15,14 @@
 **Docs:** this README (usage) · [specification](https://github.com/mohammadraziei/polybind/blob/master/spec.md) (exact rules) ·
 [changelog](https://github.com/mohammadraziei/polybind/blob/master/CHANGELOG.md)
 
-polybind is a toolkit for **hybrid C++/Python projects**: C++ libraries that ship Python wheels and depend on each other.
-It keeps one version for the whole project, resolves native dependencies for CMake, ships shared libraries in wheels
-and helps with the Python bindings. It sits on top of scikit-build-core, nanobind, pybind11 and Cython and replaces none
-of them. Each tool is independent: use only the one you need.
+C++ libraries that depend on each other, and ship Python wheels too, tend to repeat the same work: versions in several
+files, hand-written `FetchContent` blocks, and shared libraries that must be found at run time. polybind handles that:
+
+- **Declare a dependency once.** What was resolved is recorded in `polybind.lock`.
+- **No Python needed to consume.** A vendored CMake resolver reads the lock.
+- **One version** across your C++, Python and Cargo files.
+- **Keeps your tools.** It works alongside scikit-build-core, nanobind, pybind11 and Cython and replaces none of them.
+  Each part is independent: use only the one you need.
 
 ## Python-powered, Python-optional
 
@@ -29,9 +35,56 @@ Bindings are optional too: a dependency is any native library with a CMake packa
 
 ## Contents
 
-[Quick start](#quick-start) · [Versions](#versions) · [Native dependencies](#native-dependencies) ·
-[Without Python](#building-without-python) · [Wheels](#shipping-libraries-in-wheels) ·
-[Bindings](#bindings-optional) · [Commands](#commands) · [Projects](#projects-using-polybind) · [Limitations](#limitations) · [Contributing](#contributing)
+[Example](#example-depend-on-a-library-build-without-python) · [Quick start](#quick-start) ·
+[Native dependencies](#native-dependencies) · [Without Python](#building-without-python) ·
+[Wheels](#shipping-libraries-in-wheels) · [Bindings](#bindings-optional) · [Versions](#versions) · [Commands](#commands) ·
+[Projects](#projects-using-polybind) · [Limitations](#limitations) · [Contributing](#contributing)
+
+## Example: depend on a library, build without Python
+
+**Library author** (has Python). In a project with a `pyproject.toml`:
+
+```bash
+pip install polybind
+polybind init
+```
+
+Declare a dependency in `pyproject.toml` (use your own repository; it needs a CMake target and tags like `v1.0.0`):
+
+```toml
+[tool.polybind.deps.mylib]
+version-spec = "~=1.0"
+targets = ["mylib::mylib"]
+
+[tool.polybind.deps.mylib.fetch]
+url = "https://github.com/user/mylib.git"
+```
+
+Add to `CMakeLists.txt`:
+
+```cmake
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/vendor/polybind/PolybindDeps.cmake")
+polybind_deps_load(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+polybind_resolve_dep(mylib)
+polybind_deps_record_target()
+```
+
+Link `mylib::mylib` to your target as usual. Then make the first lock entry and commit the result:
+
+```bash
+polybind sync
+cmake -S . -B build -DPOLYBIND_DEPS_PIN=OFF     # first time only: nothing is locked yet
+cmake --build build --target polybind_deps_record
+git add pyproject.toml CMakeLists.txt polybind.lock cmake/vendor
+git commit -m "Add mylib with polybind"
+```
+
+**Consumer** (CMake 3.19+, Git and a compiler; no Python, no polybind):
+
+```bash
+cmake -S . -B build
+cmake --build build
+```
 
 ## Quick start
 
@@ -48,51 +101,6 @@ lines to add. It only inserts text and never edits CMake files. An initialised p
 
 Settings live in `polybind.toml` or in `[tool.polybind]` of `pyproject.toml` (same keys, `schema = 1`). Precedence, lowest
 first: `pyproject.toml`, `polybind.toml`, command line. `polybind config` shows the result.
-
-## Versions
-
-```bash
-polybind version                    # show X.Y.Z
-polybind version minor +            # also: -, +N, -N, N
-polybind version set 1.2.3
-polybind version tag                # show the latest git tag
-polybind version tag set            # take the version from the latest tag
-polybind version tag create minor   # bump, commit, tag vX.Y.Z (also: major, patch, X.Y.Z)
-polybind version sync               # write the version into the files that repeat it
-polybind version check              # exit 1 if a synced file or the latest tag differs
-```
-
-Options: `--root`, `--file`, `--prefix`, `--tag-format`, `--dry-run`.
-
-The source of truth is one of: a header with `<PREFIX>VERSION_MAJOR|MINOR|PATCH`, a Python module with `__version__`,
-`[package]` of a `Cargo.toml` (workspace included), a file holding only `X.Y.Z`, or a static version in `pyproject.toml`.
-It is detected, or set with `[version]`:
-
-```toml
-[tool.polybind.version]
-file = "include/mylib/version.h"
-prefix = "MYLIB_"
-tag-format = "v%s"
-```
-
-With `dynamic = ["version"]`, polybind follows the build backend to the right file: hatch, maturin, setuptools, flit,
-pdm and scikit-build-core. Versions made from Git tags (setuptools-scm, hatch-vcs) have no file and are reported as such.
-
-A backend can also read the version through polybind:
-
-```toml
-[tool.hatch.version]
-source = "polybind"         # for scikit-build-core, use the provider shown below
-```
-
-Files that cannot read the source are listed with a regex that has a `version` group. Either all files change or none.
-
-```toml
-[[tool.polybind.version.sync]]
-file = "Cargo.toml"
-regex = '(?m)^version = "(?P<version>[^"]*)"'
-# expect = 1                # how many matches are required
-```
 
 ## Native dependencies
 
@@ -191,6 +199,10 @@ provider, so check that the same version is on the package index. (`upgrade` rai
 Also: `deps validate`, `deps list [--json]`, and `deps export` (the JSON the resolver reads).
 
 ## Building without Python
+
+A build without Python uses what `polybind.lock` recorded and cannot tell that the settings changed afterwards. Run
+`polybind sync --check` in CI so a stale lock is caught before it is committed.
+
 
 ```bash
 polybind vendor cmake/vendor --deps     # copy, save the settings, write polybind.lock
@@ -335,6 +347,51 @@ from pathlib import Path
 from polybind import PolybindGenerator
 
 PolybindGenerator(Path("_mylib.pyi")).run(output_path=Path("mylib.py"))
+```
+
+## Versions
+
+```bash
+polybind version                    # show X.Y.Z
+polybind version minor +            # also: -, +N, -N, N
+polybind version set 1.2.3
+polybind version tag                # show the latest git tag
+polybind version tag set            # take the version from the latest tag
+polybind version tag create minor   # bump, commit, tag vX.Y.Z (also: major, patch, X.Y.Z)
+polybind version sync               # write the version into the files that repeat it
+polybind version check              # exit 1 if a synced file or the latest tag differs
+```
+
+Options: `--root`, `--file`, `--prefix`, `--tag-format`, `--dry-run`.
+
+The source of truth is one of: a header with `<PREFIX>VERSION_MAJOR|MINOR|PATCH`, a Python module with `__version__`,
+`[package]` of a `Cargo.toml` (workspace included), a file holding only `X.Y.Z`, or a static version in `pyproject.toml`.
+It is detected, or set with `[version]`:
+
+```toml
+[tool.polybind.version]
+file = "include/mylib/version.h"
+prefix = "MYLIB_"
+tag-format = "v%s"
+```
+
+With `dynamic = ["version"]`, polybind follows the build backend to the right file: hatch, maturin, setuptools, flit,
+pdm and scikit-build-core. Versions made from Git tags (setuptools-scm, hatch-vcs) have no file and are reported as such.
+
+A backend can also read the version through polybind:
+
+```toml
+[tool.hatch.version]
+source = "polybind"         # for scikit-build-core, use the provider shown below
+```
+
+Files that cannot read the source are listed with a regex that has a `version` group. Either all files change or none.
+
+```toml
+[[tool.polybind.version.sync]]
+file = "Cargo.toml"
+regex = '(?m)^version = "(?P<version>[^"]*)"'
+# expect = 1                # how many matches are required
 ```
 
 ## Commands
