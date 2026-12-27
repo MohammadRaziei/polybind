@@ -14,6 +14,8 @@ the settings files).
 
 ### Changed
 
+- CMake also honours the legacy `-DPYTHON_EXECUTABLE=<path>` when choosing the Python to ask.
+- When CMake falls back to `polybind.lock`, the message names the Python it asked and why (not installed, or older), and how to choose another one.
 - `polybind repair` accepts a wheel without `polybind_runtime/bundle.json` when the settings have no run-time dependency. With one it still fails; without settings in the current directory it warns.
 
 ## [0.12.1] - 2026-12-27

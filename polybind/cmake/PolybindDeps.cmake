@@ -134,7 +134,8 @@ endfunction()
 
 # --- loading -------------------------------------------------------------------------------------------------------
 
-# _polybind_deps_interpreter(<out>): POLYBIND_DEPS_PYTHON, else the interpreter CMake found, else look for one.
+# _polybind_deps_interpreter(<out>): POLYBIND_DEPS_PYTHON, else the interpreter CMake found or was given (the legacy
+# PYTHON_EXECUTABLE included), else look for one.
 function(_polybind_deps_interpreter out)
     set(_py "${POLYBIND_DEPS_PYTHON}")
     if(_py STREQUAL "")
@@ -142,6 +143,8 @@ function(_polybind_deps_interpreter out)
             set(_py "${Python3_EXECUTABLE}")
         elseif(Python_EXECUTABLE)
             set(_py "${Python_EXECUTABLE}")
+        elseif(PYTHON_EXECUTABLE)
+            set(_py "${PYTHON_EXECUTABLE}")
         else()
             find_package(Python3 COMPONENTS Interpreter QUIET)
             set(_py "${Python3_EXECUTABLE}")
@@ -277,8 +280,9 @@ function(polybind_deps_load)
                 set(_wrote "${CMAKE_MATCH_1}")
             endif()
         endif()
-        execute_process(COMMAND "${_py}" -c "import re, sys, polybind.lock as l, polybind.vendor as v\nn = lambda s: [int(x) for x in re.findall('[0-9]+', s)[:3]]\nsys.exit(not hasattr(l.Lock(), 'settings') or n(v._own_version()) < n(sys.argv[1]))" "${_wrote}"
-            RESULT_VARIABLE _has_polybind OUTPUT_QUIET ERROR_QUIET)
+        # On failure the script says why (stderr), so that the message below can name the cause.
+        execute_process(COMMAND "${_py}" -c "import re, sys\ntry:\n    import polybind.lock as l, polybind.vendor as v\nexcept Exception as e:\n    sys.exit('cannot import polybind (%s)' % e)\nn = lambda s: [int(x) for x in re.findall('[0-9]+', s)[:3]]\nif not hasattr(l.Lock(), 'settings') or n(v._own_version()) < n(sys.argv[1]):\n    sys.exit('polybind %s is older than the one that wrote polybind.lock (%s)' % (v._own_version(), sys.argv[1]))" "${_wrote}"
+            RESULT_VARIABLE _has_polybind OUTPUT_QUIET ERROR_VARIABLE _why ERROR_STRIP_TRAILING_WHITESPACE)
     endif()
     # No Python or no polybind: use the settings recorded in polybind.lock.
     if(NOT _has_polybind EQUAL 0)
@@ -286,7 +290,14 @@ function(polybind_deps_load)
             message(FATAL_ERROR "deps: polybind is not available and ${_a_ROOT}/polybind.lock does not exist")
         endif()
         _polybind_deps_lock_json("${_a_ROOT}/polybind.lock" _json)
-        message(STATUS "deps: polybind is missing or too old, using polybind.lock")
+        if(_py STREQUAL "")
+            message(STATUS "deps: no Python interpreter found, using polybind.lock")
+        else()
+            if(_why STREQUAL "")
+                set(_why "it could not be run: ${_has_polybind}")
+            endif()
+            message(STATUS "deps: ${_py}: ${_why}; using polybind.lock (to use another Python: -DPOLYBIND_DEPS_PYTHON=<path>)")
+        endif()
         set_property(GLOBAL PROPERTY POLYBIND_DEPS_JSON "${_json}")
         set_property(GLOBAL PROPERTY POLYBIND_DEPS_ROOT "${_a_ROOT}")
         set_property(GLOBAL PROPERTY POLYBIND_DEPS_PYTHON_EXE "${_py}")
