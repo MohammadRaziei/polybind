@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from polybind import vendor
 from polybind.config import load_config
 from polybind.errors import PolybindError
-from polybind.lock import LOCK_FILE, Lock, read_lock, write_lock
+from polybind.lock import LOCK_FILE, Lock, check_owner, read_lock, write_lock
 
 _PREFIX = "sha256:"
 # `polybind>=1.2`, `polybind[repair]~=1.2`: a quoted string in TOML, a line of its own in a requirements file
@@ -78,6 +78,7 @@ def _refuse_edited(target: Path, recorded: dict[str, str], sources: dict[str, Pa
 
 def sync(root: Path, force: bool = False) -> list[str]:
     """Write the vendored copy and the lock; return the names in the copy."""
+    check_owner(root)
     target, deps = _settings(root)
     sources = _sources(deps)
     lock = _lock(root)
@@ -101,6 +102,7 @@ def sync(root: Path, force: bool = False) -> list[str]:
 
 def check(root: Path) -> list[str]:
     """What `sync` would change; writes nothing."""
+    check_owner(root)
     target, deps = _settings(root)
     sources = _sources(deps)
     lock = _lock(root)

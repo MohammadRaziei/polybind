@@ -24,7 +24,7 @@ Bindings are optional too: a dependency is any native library with a CMake packa
 
 [Quick start](#quick-start) · [Versions](#versions) · [Native dependencies](#native-dependencies) ·
 [Without Python](#building-without-python) · [Wheels](#shipping-libraries-in-wheels) ·
-[Bindings](#bindings-optional) · [Commands](#commands) · [Limitations](#limitations) · [Contributing](#contributing)
+[Bindings](#bindings-optional) · [Commands](#commands) · [Projects](#projects-using-polybind) · [Limitations](#limitations) · [Contributing](#contributing)
 
 ## Quick start
 
@@ -166,15 +166,34 @@ polybind deps install --all             # also every extra and dependency group
 polybind deps requirements --kind build # build | runtime | extra:<group> [--with-pyproject]
 ```
 
+### Update the pins
+
+```bash
+polybind deps update [NAME...] [--dry-run]
+```
+
+For dependencies with `fetch.url`, this locks the newest git tag that `version-spec` allows. The settings do not change
+and nothing is built, so configure and test before committing the lock. A dependency locked to uv or pip keeps its
+provider, so check that the same version is on the package index. (`upgrade` raises polybind itself, not dependencies.)
+
 Also: `deps validate`, `deps list [--json]`, and `deps export` (the JSON the resolver reads).
 
 ## Building without Python
+
+```bash
+polybind vendor cmake/vendor --deps     # copy, save the settings, write polybind.lock
+```
+
+This writes the following settings, in `polybind.toml` if there is one, else in `pyproject.toml`, else in a new
+`polybind.toml`:
 
 ```toml
 [tool.polybind.vendor]                  # [vendor] in polybind.toml
 path = "cmake/vendor"
 deps = true
 ```
+
+`polybind.lock` records which file it belongs to; if that file is missing, commands that write the lock refuse to run.
 
 ```bash
 polybind sync                           # write the vendored copy and record it in polybind.lock
@@ -185,7 +204,8 @@ polybind upgrade                        # raise the polybind requirement, then s
 The project includes `cmake/vendor/polybind/PolybindDeps.cmake` and calls `polybind_deps_load()`. Without an importable
 polybind, it reads `polybind.lock`. Files changed by hand are left alone unless you pass `--force`.
 
-For a one-off copy without settings: `polybind vendor DIR [--deps] [--root R]`, and `polybind vendor --check DIR`.
+For a copy only, with no settings and no lock: `polybind vendor DIR [--deps] --no-save`. A `DIR` outside the project is
+never saved. `polybind vendor --check DIR` writes nothing.
 
 ## Shipping libraries in wheels
 
@@ -297,10 +317,10 @@ PolybindGenerator(Path("_mylib.pyi")).run(output_path=Path("mylib.py"))
 |---|---|
 | `init` | adopt polybind in an existing project |
 | `version` | show, change, tag, sync and check the version |
-| `deps` | add, remove, validate, list, requirements, install, export, record |
+| `deps` | add, remove, update, validate, list, requirements, install, export, record |
 | `config` | effective settings and their sources |
 | `sync`, `upgrade` | keep the vendored copy and the lock up to date |
-| `vendor` | one-off vendored copy |
+| `vendor` | vendor a copy and save it in the settings |
 | `repair`, `bundle` | repair a wheel; report what it carries |
 | `cmake-dir` | directory of the CMake modules |
 | `wrap` | one Python class per template group |
@@ -317,6 +337,19 @@ Every command has `-h`. Exit codes: `0` success, `1` a check did not pass, `2` a
 - **Duplicate libraries:** two wheels that bundle the same library load it twice in one process.
 - **Backends:** `dispatch.hpp` supports nanobind only.
 - **Pre-1.0:** a minor release may change the settings files.
+
+## Projects using polybind
+
+| project | how |
+|---|---|
+| [libgsp](https://github.com/MohammadRaziei/libgsp) | vendored copy, depends on httpp, `dispatch.hpp` |
+| [novasvg](https://github.com/MohammadRaziei/novasvg) | vendored copy, depends on libstb |
+| [libstb](https://github.com/MohammadRaziei/libstb) | vendored copy, `dispatch.hpp` |
+| [libspeech](https://github.com/MohammadRaziei/libspeech) | native dependency on httpp |
+
+These ship a CMake package in their wheel, found through `--cmake-dir` or `get_cmake_dir()`:
+[httpp](https://github.com/MohammadRaziei/httpp), [liburlparser](https://github.com/MohammadRaziei/liburlparser),
+[mbedtls-python](https://github.com/MohammadRaziei/mbedtls-python).
 
 ## Contributing
 

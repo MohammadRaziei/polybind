@@ -37,6 +37,7 @@ from polybind.lock import (
     LOCK_FILE,
     Lock,
     LockEntry,
+    check_owner,
     read_lock,
     tag_to_version,
     write_lock,
@@ -479,6 +480,7 @@ def cmd_record(args: argparse.Namespace) -> int:
             "POLYBIND_DEPS_PIN is ON, so the build used the recorded versions and the lock is not updated. "
             "Configure with -DPOLYBIND_DEPS_PIN=OFF, build, test, and record again."
         )
+    check_owner(args.root)
     lock_path = args.root / LOCK_FILE
     lock = read_lock(lock_path) if lock_path.is_file() else Lock()
     entries = dict(lock.entries)
@@ -500,7 +502,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         commit = _read_text(commit_file) if provider == "fetch" and commit_file.is_file() else ""
         entries[name] = LockEntry(_read_text(tag_file), provider, commit or None)
         print(f"{name}: recorded {entries[name].tag} ({provider})")
-    write_lock(lock_path, Lock(entries, declared_settings(deps), lock.polybind_version, lock.vendor_files))
+    write_lock(lock_path, Lock(entries, declared_settings(deps), lock.polybind_version, lock.vendor_files, lock.owner))
     return 0
 
 
@@ -531,6 +533,9 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     from polybind import edit  # noqa: PLC0415 (edit needs this module)
 
     edit.add_commands(add)
+    from polybind import update  # noqa: PLC0415 (update needs this module)
+
+    update.add_commands(add)
     add("validate", "check settings, dependencies and the lock", cmd_validate)
     p = add("list", "the dependencies with every default filled in", cmd_list)
     p.add_argument("--json", action="store_true", help="machine readable")

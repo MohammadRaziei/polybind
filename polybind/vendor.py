@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import shutil
 from pathlib import Path
@@ -146,6 +147,61 @@ def check(directory: Path, deps_root: Path | None = None) -> list[str]:
     return problems
 
 
+def _add_settings(root: Path, relative: str, deps: bool) -> tuple[Path, bytes | None]:
+    """Append the vendor table to the settings file; return the file and what it held (None: it is new)."""
+    from polybind.config import _toml  # noqa: PLC0415
+    from polybind.lock import LOCK_FILE, default_owner, read_lock  # noqa: PLC0415
+
+    tomllib = _toml()
+    owner = read_lock(root / LOCK_FILE).owner if (root / LOCK_FILE).is_file() else None
+    name = owner or default_owner(root) or "polybind.toml"
+    path = root / name
+    before = path.read_bytes() if path.is_file() else None
+    text = "schema = 1\n" if before is None else before.decode("utf-8")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    table = "tool.polybind.vendor" if name == "pyproject.toml" else "vendor"
+    block = ["", f"[{table}]", f"path = {json.dumps(relative)}"] + (["deps = true"] if deps else [])
+    text = text.rstrip() + newline + newline.join(block) + newline
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise PolybindError(f"{path}: cannot add [{table}] ({exc}); set path there by hand") from exc
+    path.write_bytes(text.encode("utf-8"))
+    return path, before
+
+
+def _vendor_and_save(root: Path, directory: Path, deps: bool, force: bool) -> None:
+    """Record ``directory`` in the settings, then do what `polybind sync` does."""
+    from polybind import sync  # noqa: PLC0415 (sync needs this module)
+    from polybind.config import load_config  # noqa: PLC0415
+    from polybind.lock import LOCK_FILE, check_owner  # noqa: PLC0415
+
+    check_owner(root)
+    relative = directory.relative_to(root).as_posix()
+    config = load_config(root)
+    current = config.get("vendor", "path")
+    saved: tuple[Path, bytes | None] | None = None
+    if current:
+        if (root / current).resolve() != directory:
+            raise PolybindError(f"the settings already vendor to '{current}', not '{relative}' "
+                                "(change vendor.path there, or use --no-save)")
+        if deps and not config.get("vendor", "deps", False):
+            raise PolybindError("the settings have no vendor deps: add deps = true there, or use --no-save")
+    else:
+        saved = _add_settings(root, relative, deps)
+    try:
+        names = sync.sync(root, force)
+    except Exception:
+        if saved:  # all or nothing
+            path, before = saved
+            path.unlink() if before is None else path.write_bytes(before)
+        raise
+    print(f"polybind {_own_version()}: wrote {', '.join(names)} to {directory / 'polybind'}")
+    if saved:
+        print(f"{'created' if saved[1] is None else 'updated'} {saved[0].name}")
+    print(f"recorded in {LOCK_FILE}")
+
+
 def cmd_vendor(args: argparse.Namespace) -> int:
     deps_root = args.root if args.deps else None
     if args.check and not (args.directory / "polybind" / STAMP).is_file():
@@ -161,6 +217,12 @@ def cmd_vendor(args: argparse.Namespace) -> int:
             return 1
         print(f"{args.directory / 'polybind'}: up to date with polybind {_own_version()}")
         return 0
+    if not args.no_save:
+        root, directory = args.root.resolve(), args.directory.resolve()
+        if directory == root or root in directory.parents:
+            _vendor_and_save(root, directory, args.deps, args.force)
+            return 0
+        print(f"not saved: {directory} is outside the project {root}")
     names = vendor(args.directory, deps_root)
     print(f"polybind {_own_version()}: wrote {', '.join(names)} to {args.directory / 'polybind'}")
     return 0
@@ -190,5 +252,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         help="also copy PolybindDeps.cmake, so that CMake resolves the "
         "dependencies with no Python; with --check, polybind.lock of --root is compared with the settings now",
     )
-    p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory for --deps (default: cwd)")
+    p.add_argument("--no-save", action="store_true", help="only copy: leave the settings and polybind.lock alone")
+    p.add_argument("--force", action="store_true", help="overwrite files changed by hand")
+    p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
     p.set_defaults(func=cmd_vendor)

@@ -55,6 +55,33 @@ class Lock:
     # written by `polybind sync`: who wrote the vendored copy, and the sha256 of each of its files
     polybind_version: str | None = None
     vendor_files: dict[str, str] = field(default_factory=dict)
+    # the settings file this lock belongs to, relative to the lock
+    owner: str | None = None
+
+
+SETTINGS_FILES = ("polybind.toml", "pyproject.toml")
+
+
+def default_owner(root: Path) -> str | None:
+    return next((name for name in SETTINGS_FILES if (root / name).is_file()), None)
+
+
+def check_owner(root: Path) -> None:
+    """Refuse a lock whose settings file is gone: nothing is guessed and nothing is written."""
+    path = root / LOCK_FILE
+    if not path.is_file():
+        return
+    owner = read_lock(path).owner
+    if owner is None and default_owner(root) is None:
+        missing = " or ".join(SETTINGS_FILES)
+    elif owner is not None and not (root / owner).is_file():
+        missing = owner
+    else:
+        return
+    raise LockError(
+        f"{path} expects {missing}, which is missing. Restore it (for example: git checkout -- <file>). "
+        f"Only if the lock is obsolete, delete {LOCK_FILE} and run again (pinned tags are lost)."
+    )
 
 
 def _unknown(kind: str, name: str, allowed: set[str], origin: str) -> LockError:
@@ -117,6 +144,9 @@ def read_lock(path: Path) -> Lock:
         raise LockError(f"{origin}: [polybind] and [vendor.files] must be tables of strings")
     lock.polybind_version = tool.get("version")
     lock.vendor_files = dict(files)
+    lock.owner = tool.get("settings")
+    if lock.owner is not None and lock.owner not in SETTINGS_FILES:
+        raise LockError(f"{origin}: polybind.settings must be one of {', '.join(SETTINGS_FILES)}")
     for name, body in deps.items():
         if isinstance(body, dict) and "settings" in body:
             body = dict(body)
@@ -167,8 +197,9 @@ def _key(name: str) -> str:
 
 def render_lock(lock: Lock) -> str:
     lines = [HEADER.rstrip("\n"), "", f"schema = {SCHEMA_VERSION}"]
-    if lock.polybind_version:
-        lines += ["", "[polybind]", f"version = {json.dumps(lock.polybind_version)}"]
+    tool = [("version", lock.polybind_version), ("settings", lock.owner)]
+    if any(value for _key_, value in tool):  # version first: CMake reads it right after the header
+        lines += ["", "[polybind]", *(f"{key} = {json.dumps(value)}" for key, value in tool if value)]
     if lock.vendor_files:
         lines += ["", "[vendor.files]"]
         lines += [f"{json.dumps(name)} = {json.dumps(digest)}" for name, digest in sorted(lock.vendor_files.items())]
@@ -189,4 +220,5 @@ def render_lock(lock: Lock) -> str:
 
 
 def write_lock(path: Path, lock: Lock) -> None:
+    lock.owner = lock.owner or default_owner(path.parent)
     path.write_text(render_lock(lock), encoding="utf-8")

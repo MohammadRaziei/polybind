@@ -33,6 +33,10 @@ Repository: `github.com/mohammadraziei/polybind`, branch `master`.
 
 9. `test_version_satisfies_rejects_what_it_cannot_do` failed once in a parallel run on 3.13 and passed alone.
 
+## Planned for 0.14.0
+
+The `lock` key and `--config FILE` (spec 9, proposed).
+
 ## To verify
 
 - Whether httpp and libspeech have been migrated to polybind (not done when last checked in an earlier session).

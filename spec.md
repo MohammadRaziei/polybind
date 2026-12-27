@@ -347,7 +347,7 @@ Constraints:
 
 ## 9. `polybind.lock` **[decided]**
 
-TOML, separate file at the project root, written only by `polybind deps record`, committed:
+TOML, separate file at the project root, written only by polybind, committed:
 
 ```toml
 schema = 1
@@ -360,7 +360,7 @@ commit   = "1cc8355a90720d282e5b66fdb06063396d9194f4"
 
 | key | rule |
 |---|---|
-| `tag` | required; the tag that passed the tests; may be a commit id; no version, date or tested-by |
+| `tag` | required; the tag that passed the tests (`deps record`), or one not yet built (`deps update`); may be a commit id; no version, date or tested-by |
 | `provider` | required; `fetch`, `uv` or `pip`, whichever delivered it; `system` is never recorded |
 | `commit` | optional; only with `fetch`; when present, a tag that now points elsewhere is an error (`POLYBIND_DEPS_PIN`), when absent the check is skipped |
 
@@ -371,6 +371,15 @@ Rules:
 - A lock entry whose dependency is unknown is a warning (stale); a `commit` with `uv`/`pip` is an error.
 - Whether a provider mismatch is a warning or an error: warning **[proposed]**.
 - Whether the file is TOML or JSON: TOML **[open]**.
+
+The lock names its settings file, relative to itself: `[polybind] settings = "pyproject.toml"` (or `polybind.toml`). It is set
+when the lock is first written: `polybind.toml` if present, else `pyproject.toml`. If the named file is missing, or a lock
+without the key has no settings file beside it, the commands that write the lock (and `sync --check`) stop with an error and
+write nothing. **[done]**
+
+**[proposed]**, for 0.14.0: a `lock` key in the settings for another location, and `--config FILE` for every command; paths are
+relative to the file that states them, and a disagreement between the two files is an error. A vendored copy must then record
+the lock's relative path, inside the project, because CMake does not read the settings.
 
 ## 10. The CMake resolver **[done]**
 
@@ -406,7 +415,7 @@ One parser (`polybind/cli.py`); every tool registers itself with `add_parser` in
 |---|---|
 | `polybind init` | 18 |
 | `polybind version ...` | 4 |
-| `polybind deps add\|remove` | 17 |
+| `polybind deps add\|remove\|update` | 17 |
 | `polybind deps validate\|list\|requirements\|install\|export\|record` | 5 to 7, 9, 10 |
 | `polybind config` | 3 |
 | `polybind sync` | 16 |
@@ -427,7 +436,7 @@ All are **[done]**.
 | `cli.py`, `errors.py`, `__main__.py` | command line |
 | `config.py`, `edit.py`, `init.py` | settings, editing them, adoption |
 | `version.py`, `hatch_plugin.py` | versions |
-| `deps.py`, `install.py`, `lock.py`, `metadata.py` | dependencies, lock, build plugin |
+| `deps.py`, `update.py`, `install.py`, `lock.py`, `metadata.py` | dependencies, lock, build plugin |
 | `vendor.py`, `sync.py`, `repair.py`, `bundle.py` | vendoring and wheels |
 | `core.py`, `wrap.py` | `wrap` |
 | `cmake/`, `include/` | CMake modules and C++ headers |
@@ -509,7 +518,9 @@ deps = true              # PolybindDeps.cmake too
 ```
 
 `polybind.lock` gets `[polybind] version` and `[vendor.files]`, one `"name" = "sha256:..."` per vendored file. It replaces the
-`VENDORED` stamp; a stamp that is there is read once and removed. `polybind vendor DIR` works as before, without settings.
+`VENDORED` stamp; a stamp that is there is read once and removed. `polybind vendor DIR` inside the project saves `[vendor] path`
+(and `deps`) in the settings file, creating `polybind.toml` if there is none, then does what `sync` does; a different saved
+path is an error, and a failed sync restores the settings file. `--no-save`, or a `DIR` outside the project, only copies.
 
 - `polybind sync` writes the copy and the lock. `--check` writes nothing and exits 1 on a difference. A file that is neither what
   the lock records nor what would be written is left alone, and only `--force` overwrites it. Only recorded files are removed.
@@ -525,6 +536,10 @@ when there is one, else into `[tool.polybind]` of `pyproject.toml`; `deps remove
 Nothing else in the file changes. The result is parsed, validated and compared with what was meant before it is written.
 Targets are never guessed: without `--target` the command fails and lists those that an installed package declares.
 `add` installs nothing. Not done yet: a package that declares its own targets, git URL and run-time need.
+
+`polybind deps update [NAME...] [--dry-run]` locks the newest tag of `fetch.url` that satisfies `version-spec` (with its commit
+for provider `fetch`); the recorded provider is kept. It is all or nothing and builds nothing, so such a pin has not passed the
+tests yet, unlike one written by `deps record`. **[done]**
 
 ## 18. `polybind init` **[done]**, run on Linux only
 
