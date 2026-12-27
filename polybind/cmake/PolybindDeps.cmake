@@ -26,8 +26,8 @@
 
 include_guard(GLOBAL)
 
-set(POLYBIND_DEPS_PROVIDER "auto" CACHE STRING "Where the native dependencies come from: auto, python, uv, pip, fetch or system")
-set_property(CACHE POLYBIND_DEPS_PROVIDER PROPERTY STRINGS auto python uv pip fetch system)
+set(POLYBIND_DEPS_PROVIDER "auto" CACHE STRING "Where the native dependencies come from: auto, lock, python, uv, pip, fetch or system")
+set_property(CACHE POLYBIND_DEPS_PROVIDER PROPERTY STRINGS auto lock python uv pip fetch system)
 set(POLYBIND_DEPS_PYTHON "" CACHE FILEPATH "Python interpreter of the python providers (default: the one CMake finds)")
 set(POLYBIND_DEPS_PREFER_PROVIDER "" CACHE STRING "With POLYBIND_DEPS_PROVIDER=auto: try this provider first (python, uv, pip, fetch or system), the others after it")
 set_property(CACHE POLYBIND_DEPS_PREFER_PROVIDER PROPERTY STRINGS "" python uv pip fetch system)
@@ -765,8 +765,19 @@ function(_polybind_deps_provider_order name json out)
     if(_choice MATCHES "^(${_valid})$")
         set(${out} ${_choice} PARENT_SCOPE)
         return()
+    elseif(_choice STREQUAL "lock") # what polybind.lock records and nothing else
+        _polybind_json_get(_locked "${json}" dependencies ${name} lock provider)
+        if(_locked STREQUAL "fetch")
+            set(${out} fetch PARENT_SCOPE)
+        elseif(_locked MATCHES "^(uv|pip)$") # one kind in the lock
+            set(${out} python PARENT_SCOPE)
+        else()
+            message(FATAL_ERROR "deps: ${name}: the provider is 'lock' but polybind.lock records none for it; "
+                                "record it, or use -DPOLYBIND_DEPS_PROVIDER_${_uname}=auto")
+        endif()
+        return()
     elseif(NOT _choice STREQUAL "auto")
-        message(FATAL_ERROR "deps: POLYBIND_DEPS_PROVIDER must be auto, python, uv, pip, fetch or system, not '${_choice}'")
+        message(FATAL_ERROR "deps: POLYBIND_DEPS_PROVIDER must be auto, lock, python, uv, pip, fetch or system, not '${_choice}'")
     endif()
     set(_order python fetch)
     _polybind_json_get(_locked "${json}" dependencies ${name} lock provider)

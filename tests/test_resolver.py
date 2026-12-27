@@ -559,6 +559,25 @@ def test_a_forced_provider_is_the_only_one(both: Project) -> None:
     assert out.returncode != 0 and "no fetch.url in the settings" in out.stdout
 
 
+def test_provider_lock_uses_only_the_recorded_one(both: Project) -> None:
+    both.write(both_toml(both))
+    commit = git(both.repo, "rev-parse", "v2.1.0^{commit}")  # type: ignore[attr-defined]
+    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.1.0", "fetch", commit)}))
+    both.configure("-DPOLYBIND_DEPS_PROVIDER=lock")
+    assert used(both) == "fetch"
+    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "uv")}))
+    both.configure("-DPOLYBIND_DEPS_PROVIDER=lock", build=both.root / "b2")
+    assert (both.root / "b2" / "polybind-deps" / "fakelib.provider.txt").read_text().strip() in ("uv", "pip")
+
+
+def test_provider_lock_without_a_record(both: Project) -> None:
+    both.write(both_toml(both))
+    out = both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER=lock", check=False)
+    assert out.returncode != 0 and "records none" in out.stdout + out.stderr
+    both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER=lock",
+                   "-DPOLYBIND_DEPS_PROVIDER_FAKELIB=fetch", build=both.root / "b2")
+
+
 def test_prefer_uv_tries_uv_not_python(both: Project) -> None:
     both.write(both_toml(both, 'prefer-provider = "pip"\n'))
     both.configure("-DPOLYBIND_DEPS_PIN=OFF")

@@ -195,6 +195,7 @@ A provider is **on only when its table exists**: any `python.*` key (or `python 
 ### 5.3 Selection
 
 1. `POLYBIND_DEPS_PROVIDER_<NAME>` or `POLYBIND_DEPS_PROVIDER` (not `auto`) forces one provider and nothing else is tried; failing is an error.
+   The value `lock` forces what `polybind.lock` records (`fetch`, or `python` for `uv`/`pip`); a dependency with no record is an error. It is not a `prefer` value. **[done]**
 2. With `auto`, the order is: the preferred provider (the more specific wins: `POLYBIND_DEPS_PREFER_PROVIDER_<NAME>`, `POLYBIND_DEPS_PREFER_PROVIDER`, then `prefer-provider`), then the provider recorded in `polybind.lock` (`fetch` goes first, `uv` and `pip` count as `python`) **[proposed]**, then `python`, then `fetch`. Preferring `uv` or `pip` tries that installer instead of `python`; the others follow. **[done]**
 3. `prefer-provider = "python"` when `[deps.X.python]` is absent: a warning, and the order goes on without it.
 4. A provider that is off is skipped silently, except in step 3.
@@ -405,7 +406,7 @@ Tested with real CMake, pip, uv 0.11 and git on Linux; see `tests/test_resolver.
 
 ### CMake options (per machine, not in the files)
 
-`POLYBIND_DEPS_PROVIDER` (`auto|python|uv|pip|fetch|system`), `POLYBIND_DEPS_PROVIDER_<NAME>`, `POLYBIND_DEPS_PREFER_PROVIDER[_<NAME>]`, `POLYBIND_DEPS_PYTHON` (interpreter), `POLYBIND_DEPS_PIN` (ON), `POLYBIND_DEPS_STRICT` (OFF), `POLYBIND_DEPS_OFFLINE` (OFF), `POLYBIND_DEPS_SKIP_<NAME>`. They are httpp's `HTTPP_DEPS_*` options with the prefix changed. **[done]**
+`POLYBIND_DEPS_PROVIDER` (`auto|lock|python|uv|pip|fetch|system`), `POLYBIND_DEPS_PROVIDER_<NAME>`, `POLYBIND_DEPS_PREFER_PROVIDER[_<NAME>]`, `POLYBIND_DEPS_PYTHON` (interpreter), `POLYBIND_DEPS_PIN` (ON), `POLYBIND_DEPS_STRICT` (OFF), `POLYBIND_DEPS_OFFLINE` (OFF), `POLYBIND_DEPS_SKIP_<NAME>`. They are httpp's `HTTPP_DEPS_*` options with the prefix changed. **[done]**
 
 ## 11. Command line
 

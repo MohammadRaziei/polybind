@@ -138,7 +138,12 @@ Per-machine CMake options: `POLYBIND_DEPS_PROVIDER[_<NAME>]`, `POLYBIND_DEPS_PRE
 `POLYBIND_DEPS_SKIP_<NAME>`.
 
 With `auto` (the default), the order is the preferred provider, the one in the lock, then uv or pip, then Git. Provider
-values are `auto`, `python`, `uv`, `pip`, `fetch` and `system`.
+values are `auto`, `lock`, `python`, `uv`, `pip`, `fetch` and `system`. `lock` takes the recorded provider and nothing
+else, for CI and releases. A per-dependency variable wins over the general one:
+
+```bash
+cmake -S . -B build -DPOLYBIND_DEPS_PROVIDER=lock -DPOLYBIND_DEPS_PROVIDER_LIBSTB=auto
+```
 
 ### Lock
 
