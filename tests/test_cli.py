@@ -452,7 +452,7 @@ class TestCommandLine:
         (tmp_path / "polybind.toml").write_text("schema = 7\n")
         result = _run("config", "--root", tmp_path)
         assert result.returncode == 2
-        assert result.stderr.startswith("polybind: error: ")
+        assert "polybind: error: " in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_a_missing_stub_is_exit_2_naming_the_file(self, tmp_path):

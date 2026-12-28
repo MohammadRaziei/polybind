@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-28
+
+### Deprecated
+
+- polybind is renamed to [connective](https://github.com/zerocost-dev/connective). This is the last release; it only adds the warnings.
+
 ## [0.13.1] - 2026-12-28
 
 ### Security

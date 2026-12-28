@@ -1,3 +1,6 @@
+> [!WARNING]
+> polybind is renamed to [connective](https://github.com/zerocost-dev/connective) and is no longer supported.
+
 # polybind
 
 > Python-powered. Python-optional.

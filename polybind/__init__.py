@@ -18,6 +18,8 @@ that never need it (``polybind version`` and the build-time providers).
 
 from __future__ import annotations
 
+import warnings as _warnings
+
 import importlib
 from typing import TYPE_CHECKING, Any
 
@@ -60,3 +62,9 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted([*globals(), *_LAZY])
+
+_warnings.warn(
+    "polybind is renamed to connective and is no longer supported: https://github.com/zerocost-dev/connective",
+    FutureWarning,
+    stacklevel=2,
+)
