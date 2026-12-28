@@ -1,4 +1,4 @@
-"""tests/test_version_python.py: ``polybind version`` with a Python module (``__version__``) as the source.
+"""tests/test_version_python.py: ``connective version`` with a Python module (``__version__``) as the source.
 
 This is the layout hatch projects use: ``dynamic = ["version"]`` and ``[tool.hatch.version] path = "pkg/__about__.py"``.
 """
@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.version import (
+from connective.cli import main as cli_main
+from connective.version import (
     PyprojectSource,
     PythonSource,
     VersionError,
@@ -168,14 +168,14 @@ def test_pyproject_is_not_touched(hatch_project: Path) -> None:
 def test_explicit_file_setting(tmp_path: Path) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "_v.py").write_text(ABOUT)
-    (tmp_path / "polybind.toml").write_text('schema = 1\n[version]\nfile = "pkg/_v.py"\n')
+    (tmp_path / "connective.toml").write_text('schema = 1\n[version]\nfile = "pkg/_v.py"\n')
     assert run(tmp_path, "patch", "+") == 0
     assert (tmp_path / "pkg" / "_v.py").read_text() == '__version__ = "0.6.1"\n'
 
 
 def test_sync_files_follow_a_python_source(hatch_project: Path) -> None:
     (hatch_project / "README.md").write_text("pip install demo==0.6.0\n")
-    (hatch_project / "polybind.toml").write_text(
+    (hatch_project / "connective.toml").write_text(
         'schema = 1\n[[version.sync]]\nfile = "README.md"\nregex = "demo==(?P<version>[0-9.]+)"\n'
     )
     assert run(hatch_project, "minor", "+") == 0
@@ -216,7 +216,7 @@ def test_a_dynamic_version_may_come_from_a_python_module(hatch_project: Path) ->
 
 def test_a_dynamic_version_from_the_version_file_setting(tmp_path: Path) -> None:
     (tmp_path / "v.py").write_text(ABOUT)
-    (tmp_path / "polybind.toml").write_text('schema = 1\n[version]\nfile = "v.py"\n')
+    (tmp_path / "connective.toml").write_text('schema = 1\n[version]\nfile = "v.py"\n')
     assert str(project_source(tmp_path).read()) == "0.6.0"
 
 
@@ -226,9 +226,9 @@ def test_hatch_builds_with_the_python_version(tmp_path: Path) -> None:
     (root / "demo").mkdir(parents=True)
     (root / "demo" / "__init__.py").write_text("")
     (root / "demo" / "__about__.py").write_text('__version__ = "2.3.4"\n')
-    (root / "polybind.toml").write_text('schema = 1\n[version]\nfile = "demo/__about__.py"\n')
+    (root / "connective.toml").write_text('schema = 1\n[version]\nfile = "demo/__about__.py"\n')
     (root / "pyproject.toml").write_text(
-        HATCH_PYPROJECT.replace('path = "demo/__about__.py"', 'source = "polybind"')
+        HATCH_PYPROJECT.replace('path = "demo/__about__.py"', 'source = "connective"')
     )
     dist = tmp_path / "dist"
     out = in_project(root, f"import hatchling.build as b; print(b.build_wheel({str(dist)!r}))", entry_points_dir(tmp_path))
@@ -241,9 +241,9 @@ def test_hatch_set_version_writes_the_python_file(tmp_path: Path) -> None:
     root = tmp_path / "p"
     (root / "demo").mkdir(parents=True)
     (root / "demo" / "__about__.py").write_text('__version__ = "2.3.4"\n')
-    (root / "polybind.toml").write_text('schema = 1\n[version]\nfile = "demo/__about__.py"\n')
+    (root / "connective.toml").write_text('schema = 1\n[version]\nfile = "demo/__about__.py"\n')
     (root / "pyproject.toml").write_text(
-        HATCH_PYPROJECT.replace('path = "demo/__about__.py"', 'source = "polybind"')
+        HATCH_PYPROJECT.replace('path = "demo/__about__.py"', 'source = "connective"')
     )
     code = """
         from hatchling.metadata.core import ProjectMetadata

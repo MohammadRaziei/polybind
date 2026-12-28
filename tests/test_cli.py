@@ -1,13 +1,13 @@
 """
 tests/test_cli.py
 ~~~~~~~~~~~~~~~~~
-Integration tests for the polybind CLI.
+Integration tests for the connective CLI.
 
 Strategy
 --------
 * The fixture .pyi lives at  tests/data/_my_module.pyi  (absolute path via
   Path(__file__).parent / "data").
-* The CLI is invoked as a real subprocess:  python -m polybind <args>
+* The CLI is invoked as a real subprocess:  python -m connective <args>
 * Generated output goes into pytest's  tmp_path  (a fresh temp dir per test).
 * Where tests need to *import* the generated wrapper, they also copy the
   fake C extension  tests/data/_my_module.py  into tmp_path so that the
@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main
+from connective.cli import main
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -45,9 +45,9 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
 def _run(*args: str | Path, extra_pythonpath: Path | None = None) -> subprocess.CompletedProcess:
     """
-    Run  python -m polybind <args>  as a subprocess.
+    Run  python -m connective <args>  as a subprocess.
 
-    PYTHONPATH always includes REPO_ROOT so the polybind package is
+    PYTHONPATH always includes REPO_ROOT so the connective package is
     importable regardless of whether it has been pip-installed.
     Extra entries can be prepended via  extra_pythonpath.
     """
@@ -60,7 +60,7 @@ def _run(*args: str | Path, extra_pythonpath: Path | None = None) -> subprocess.
         "PYTHONPATH": os.pathsep.join(pythonpath_parts),
     }
     return subprocess.run(
-        [sys.executable, "-m", "polybind", *[str(a) for a in args]],
+        [sys.executable, "-m", "connective", *[str(a) for a in args]],
         capture_output=True,
         text=True,
         env=env,
@@ -366,7 +366,7 @@ class TestCLIErrors:
 
 
 # ---------------------------------------------------------------------------
-# Tests — the command line as a whole (polybind.cli)
+# Tests — the command line as a whole (connective.cli)
 # ---------------------------------------------------------------------------
 
 COMMANDS = ("version", "deps", "config", "cmake-dir", "wrap")
@@ -398,7 +398,7 @@ class TestCommandLine:
         result = _run("-h")
         assert result.returncode == 0, result.stderr
         for command in COMMANDS:
-            assert command in result.stdout, f"{command!r} is missing from `polybind -h`"
+            assert command in result.stdout, f"{command!r} is missing from `connective -h`"
 
     def test_help_describes_every_command(self):
         """Not only the name: each command has a one-line description in the list."""
@@ -409,33 +409,33 @@ class TestCommandLine:
 
     def test_help_documents_the_exit_codes(self):
         out = _run("-h").stdout
-        assert "exit codes" in out and "polybind version check" in out
+        assert "exit codes" in out and "connective version check" in out
 
     def test_no_arguments_print_the_help(self):
         result = _run()
         assert result.returncode == 0
-        assert "usage: polybind" in result.stdout and "wrap" in result.stdout
+        assert "usage: connective" in result.stdout and "wrap" in result.stdout
 
     @pytest.mark.parametrize("path", HELP_PATHS, ids=" ".join)
     def test_every_command_has_a_help(self, path):
         result = _run(*path, "-h")
         assert result.returncode == 0, result.stderr
-        assert f"usage: polybind {' '.join(path)}" in result.stdout
+        assert f"usage: connective {' '.join(path)}" in result.stdout
 
     def test_version_flag(self):
         result = _run("--version")
         assert result.returncode == 0
-        assert result.stdout.startswith("polybind ")
+        assert result.stdout.startswith("connective ")
 
     def test_cmake_dir_is_the_folder_of_the_resolver(self):
         result = _run("cmake-dir")
         assert result.returncode == 0, result.stderr
-        assert (Path(result.stdout.strip()) / "PolybindDeps.cmake").is_file()
+        assert (Path(result.stdout.strip()) / "ConnectiveDeps.cmake").is_file()
 
     def test_the_old_form_without_wrap_says_what_to_type(self):
         result = _run(STUB_PYI)
         assert result.returncode == 2
-        assert f"polybind wrap {STUB_PYI}" in result.stderr
+        assert f"connective wrap {STUB_PYI}" in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_a_misspelled_command_is_suggested(self):
@@ -449,10 +449,10 @@ class TestCommandLine:
         assert all(command in result.stderr for command in COMMANDS)
 
     def test_a_user_error_is_a_message_and_exit_2(self, tmp_path):
-        (tmp_path / "polybind.toml").write_text("schema = 7\n")
+        (tmp_path / "connective.toml").write_text("schema = 7\n")
         result = _run("config", "--root", tmp_path)
         assert result.returncode == 2
-        assert "polybind: error: " in result.stderr
+        assert "connective: error: " in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_a_missing_stub_is_exit_2_naming_the_file(self, tmp_path):

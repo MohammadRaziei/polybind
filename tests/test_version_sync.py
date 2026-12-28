@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.config import ConfigError, load_config
+from connective.cli import main as cli_main
+from connective.config import ConfigError, load_config
 
 HEADER = """\
 #ifndef CTOON_H
@@ -48,19 +48,19 @@ ctoon = "0.9.0"
 ```
 """
 SETTINGS = r"""
-[[tool.polybind.version.sync]]
+[[tool.connective.version.sync]]
 file = "Cargo.toml"
 regex = '(?m)^version = "(?P<version>[^"]*)"'
 
-[[tool.polybind.version.sync]]
+[[tool.connective.version.sync]]
 file = "build.zig.zon"
 regex = '\.version = "(?P<version>[^"]*)",'
 
-[[tool.polybind.version.sync]]
+[[tool.connective.version.sync]]
 file = "README.md"
 regex = '(?m)^[ \t]*GIT_TAG[ \t]+v(?P<version>\d+\.\d+\.\d+)[ \t]*$'
 
-[[tool.polybind.version.sync]]
+[[tool.connective.version.sync]]
 file = "README.md"
 regex = '(?m)^ctoon = "(?P<version>[^"]*)"[ \t]*$'
 """
@@ -149,12 +149,12 @@ def test_missing_file_is_an_error(project: Path, capsys: pytest.CaptureFixture[s
 
 def test_expect_counts_matches(project: Path) -> None:
     _put(project / "pyproject.toml").write(
-        PYPROJECT + '\n[[tool.polybind.version.sync]]\nfile = "README.md"\n'
+        PYPROJECT + '\n[[tool.connective.version.sync]]\nfile = "README.md"\n'
         "regex = '(?P<version>0\\.9\\.0)'\nexpect = 3\n"
     )
     assert run(project, "sync") == 2  # README.md holds 0.9.0 twice, 3 are expected
     _put(project / "pyproject.toml").write(
-        '[project]\nname = "x"\ndynamic = ["version"]\n[[tool.polybind.version.sync]]\n'
+        '[project]\nname = "x"\ndynamic = ["version"]\n[[tool.connective.version.sync]]\n'
         'file = "README.md"\nregex = \'(?P<version>0\\.9\\.0)\'\nexpect = 2\n'
     )
     assert run(project, "minor", "+") == 0
@@ -175,9 +175,9 @@ def test_sync_without_settings(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "no [[version.sync]]" in capsys.readouterr().out
 
 
-def test_settings_in_polybind_toml(project: Path) -> None:
+def test_settings_in_connective_toml(project: Path) -> None:
     _put(project / "pyproject.toml").write('[project]\nname = "x"\n')
-    _put(project / "polybind.toml").write(
+    _put(project / "connective.toml").write(
         '[[version.sync]]\nfile = "Cargo.toml"\nregex = \'(?m)^version = "(?P<version>[^"]*)"\'\n'
     )
     assert run(project, "patch", "+") == 0
@@ -198,13 +198,13 @@ def test_settings_in_polybind_toml(project: Path) -> None:
     ],
 )
 def test_bad_tables(tmp_path: Path, table: str, message: str) -> None:
-    _put(tmp_path / "polybind.toml").write(f"[[version.sync]]\n{table}\n")
+    _put(tmp_path / "connective.toml").write(f"[[version.sync]]\n{table}\n")
     with pytest.raises(ConfigError, match=message):
         load_config(tmp_path)
 
 
 def test_sync_must_be_an_array_of_tables(tmp_path: Path) -> None:
-    _put(tmp_path / "polybind.toml").write('[version]\nsync = "Cargo.toml"\n')
+    _put(tmp_path / "connective.toml").write('[version]\nsync = "Cargo.toml"\n')
     with pytest.raises(ConfigError, match="array of tables"):
         load_config(tmp_path)
 

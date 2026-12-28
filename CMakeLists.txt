@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(polybind LANGUAGES NONE)
+project(connective LANGUAGES NONE)
 
 # Not part of the wheel: the entry point of the development workflow, locally and in CI.
 #   cmake -S . -B build && ctest --test-dir build --output-on-failure      (ruff, then pytest)

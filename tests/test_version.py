@@ -1,4 +1,4 @@
-"""tests/test_version.py: ``polybind version`` (header and pyproject sources, git tags)."""
+"""tests/test_version.py: ``connective version`` (header and pyproject sources, git tags)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.config import read_toml
-from polybind.version import (
+from connective.cli import main as cli_main
+from connective.config import read_toml
+from connective.version import (
     HeaderSource,
     Version,
     VersionError,
@@ -146,7 +146,7 @@ def test_set_the_whole_version_in_pyproject(py_project: Path) -> None:
 def test_set_rejects_a_bad_version_and_writes_nothing(
     header_project: Path, bad: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(header_project, "set", bad) == 2  # the exit code of every polybind error
+    assert run(header_project, "set", bad) == 2  # the exit code of every connective error
     assert f"invalid version '{bad}'" in capsys.readouterr().err
     assert (header_project / "include" / "httpp.h").read_text() == HEADER
 
@@ -278,7 +278,7 @@ def test_custom_tag_format(git_project: Path) -> None:
 
 def test_cli_subprocess(header_project: Path) -> None:
     out = subprocess.run(
-        [sys.executable, "-m", "polybind", "version", "--root", str(header_project)],
+        [sys.executable, "-m", "connective", "version", "--root", str(header_project)],
         cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     )
     assert out.returncode == 0
@@ -287,7 +287,7 @@ def test_cli_subprocess(header_project: Path) -> None:
 
 def test_cli_works_in_own_repo() -> None:
     out = subprocess.run(
-        [sys.executable, "-m", "polybind", "version"],
+        [sys.executable, "-m", "connective", "version"],
         cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     )
     assert out.returncode == 0

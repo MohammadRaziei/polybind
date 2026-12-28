@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.config import ConfigError, load_config
-from polybind.deps import (
+from connective.cli import main as cli_main
+from connective.config import ConfigError, load_config
+from connective.deps import (
     Dependencies,
     check_lock,
     load_dependencies,
@@ -19,7 +19,7 @@ from polybind.deps import (
     requirement,
     requirements,
 )
-from polybind.lock import Lock, LockEntry
+from connective.lock import Lock, LockEntry
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -57,7 +57,7 @@ python    = {}
 
 
 def load(tmp_path: Path, text: str) -> Dependencies:
-    (tmp_path / "polybind.toml").write_text(text)
+    (tmp_path / "connective.toml").write_text(text)
     return load_dependencies(load_config(tmp_path))
 
 
@@ -197,7 +197,7 @@ def test_invalid_names_and_shapes(tmp_path: Path) -> None:
 
 
 def test_error_names_the_file_and_key(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match=r"polybind\.toml: deps\.x\.runtime needs the python provider"):
+    with pytest.raises(ConfigError, match=r"connective\.toml: deps\.x\.runtime needs the python provider"):
         load(tmp_path, "[deps.x]\nruntime = true\n")
 
 
@@ -218,7 +218,7 @@ def test_prefer_provider_without_its_table_warns() -> None:
 
 
 def test_bundle_key_was_removed() -> None:
-    with pytest.raises(ConfigError, match=r"bundle was removed.*polybind_install_dep"):
+    with pytest.raises(ConfigError, match=r"bundle was removed.*connective_install_dep"):
         parse({"bundle": True})
 
 
@@ -308,7 +308,7 @@ def test_check_lock_warnings_and_errors(tmp_path: Path) -> None:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    (tmp_path / "polybind.toml").write_text(FULL)
+    (tmp_path / "connective.toml").write_text(FULL)
     return tmp_path
 
 
@@ -322,20 +322,20 @@ def test_cli_validate_ok(project: Path, capsys: pytest.CaptureFixture[str]) -> N
 
 
 def test_cli_validate_reports_lock_problems(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (project / "polybind.lock").write_text(
+    (project / "connective.lock").write_text(
         'schema = 1\n[deps.gone]\ntag = "v1"\nprovider = "fetch"\n'
         '[deps.liburlparser]\ntag = "1cc8355a90"\nprovider = "uv"\n'
     )
     assert run(project, "validate") == 2
     err = capsys.readouterr().err
-    assert "warning: polybind.lock: [deps.gone] is not declared" in err
-    assert "error: polybind.lock: [deps.liburlparser] tag '1cc8355a90' cannot name a pip version" in err
+    assert "warning: connective.lock: [deps.gone] is not declared" in err
+    assert "error: connective.lock: [deps.liburlparser] tag '1cc8355a90' cannot name a pip version" in err
 
 
 def test_cli_validate_bad_settings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / "polybind.toml").write_text("[deps.x]\nruntime = true\n")
+    (tmp_path / "connective.toml").write_text("[deps.x]\nruntime = true\n")
     assert run(tmp_path, "validate") == 2
-    assert "polybind: error:" in capsys.readouterr().err
+    assert "connective: error:" in capsys.readouterr().err
 
 
 def test_cli_validate_empty_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -370,7 +370,7 @@ def test_cli_requirements(project: Path, capsys: pytest.CaptureFixture[str]) -> 
 
 def test_cli_through_the_main_entry(project: Path) -> None:
     out = subprocess.run(
-        [sys.executable, "-m", "polybind", "deps", "requirements", "--kind", "runtime", "--root", str(project)],
+        [sys.executable, "-m", "connective", "deps", "requirements", "--kind", "runtime", "--root", str(project)],
         cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     )
     assert out.returncode == 0

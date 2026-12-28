@@ -1,4 +1,4 @@
-"""tests/test_install.py: ``polybind deps install`` and ``requirements --with-pyproject`` (spec 7.3)."""
+"""tests/test_install.py: ``connective deps install`` and ``requirements --with-pyproject`` (spec 7.3)."""
 
 from __future__ import annotations
 
@@ -12,17 +12,17 @@ from pathlib import Path
 import pytest
 from test_resolver import make_wheel
 
-from polybind.cli import main as cli_main
-from polybind.config import ConfigError, load_config
-from polybind.deps import load_dependencies
-from polybind.install import gather, read_project, requirement_name
+from connective.cli import main as cli_main
+from connective.config import ConfigError, load_config
+from connective.deps import load_dependencies
+from connective.install import gather, read_project, requirement_name
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 UV = shutil.which("uv")
 
 PYPROJECT = """\
 [build-system]
-requires = ["scikit-build-core>=0.10", "nanobind", "polybind"]
+requires = ["scikit-build-core>=0.10", "nanobind", "connective"]
 
 [project]
 name = "demo"
@@ -36,7 +36,7 @@ dev = ["ruff", {include-group = "lint"}]
 lint = ["flake8"]
 """
 
-POLYBIND = """\
+CONNECTIVE = """\
 [deps.liburlparser]
 version-spec = ">=2.2.0,<3"
 python = {}
@@ -55,7 +55,7 @@ buildtime = false
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text(PYPROJECT)
-    (tmp_path / "polybind.toml").write_text(POLYBIND)
+    (tmp_path / "connective.toml").write_text(CONNECTIVE)
     return tmp_path
 
 
@@ -63,7 +63,7 @@ def reqs(root: Path, *kinds: str) -> list[str]:
     return gather(read_project(root), load_dependencies(load_config(root)), list(kinds))
 
 
-def test_build_has_the_python_build_requirements_and_the_native_ones_but_not_polybind(project: Path) -> None:
+def test_build_has_the_python_build_requirements_and_the_native_ones_but_not_connective(project: Path) -> None:
     assert reqs(project, "build") == ["scikit-build-core>=0.10", "nanobind", "liburlparser>=2.2.0,<3"]
 
 
@@ -82,7 +82,7 @@ def test_all(project: Path) -> None:
     for wanted in ("nanobind", "numpy>=1.24", "pytest", "httpp", "ruff", "flake8", "liburlparser>=2.2.0,<3"):
         assert wanted in everything
     assert len(everything) == len(set(everything))
-    assert "polybind" not in everything
+    assert "connective" not in everything
 
 
 def test_errors(project: Path) -> None:
@@ -99,17 +99,17 @@ def test_errors(project: Path) -> None:
 
 
 def test_the_buildtime_entries_of_an_installed_extra_join_build(project: Path) -> None:
-    (project / "polybind.toml").write_text(POLYBIND + "\n[optional-deps.test.mbed]\npython = {}\n")
+    (project / "connective.toml").write_text(CONNECTIVE + "\n[optional-deps.test.mbed]\npython = {}\n")
     assert "mbed" in reqs(project, "build", "extra:test")
     assert "mbed" not in reqs(project, "build")
 
 
 def test_requirement_name() -> None:
     assert requirement_name("Foo_Bar>=1; python_version < '3.9'") == "foo-bar"
-    assert requirement_name("polybind") == "polybind"
+    assert requirement_name("connective") == "connective"
 
 
-def test_no_pyproject_no_polybind_is_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_no_pyproject_no_connective_is_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["deps", "install", "--root", str(tmp_path)]) == 0
     assert "nothing to install" in capsys.readouterr().out
 
@@ -139,7 +139,7 @@ def wheelhouse(tmp_path: Path) -> dict[str, str]:
 
 
 def run(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-m", "polybind", "deps", "install", "--root", str(root), *args],
+    return subprocess.run([sys.executable, "-m", "connective", "deps", "install", "--root", str(root), *args],
                           cwd=REPO_ROOT, env={**os.environ, **env, "PYTHONPATH": str(REPO_ROOT)},
                           capture_output=True, text=True, check=False)
 

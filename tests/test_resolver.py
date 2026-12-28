@@ -1,4 +1,4 @@
-"""tests/test_resolver.py: cmake/PolybindDeps.cmake and `polybind deps record`, run with real CMake, pip, uv and git."""
+"""tests/test_resolver.py: cmake/ConnectiveDeps.cmake and `connective deps record`, run with real CMake, pip, uv and git."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind.deps import CMAKE_DIR
-from polybind.lock import Lock, LockEntry, read_lock, write_lock
+from connective.deps import CMAKE_DIR
+from connective.lock import Lock, LockEntry, read_lock, write_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CMAKE = shutil.which("cmake")
@@ -66,7 +66,7 @@ def make_wheel(
             f'    set_target_properties({name}::{name} PROPERTIES IMPORTED_LOCATION "${{_prefix}}/sdk/lib/{library}")\nendif()\n'
         ),
         f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
-        f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: polybind-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: connective-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
     }
     if library is not None:
         files[f"{name}/sdk/lib/{library}"] = "not really a library\n"
@@ -123,7 +123,7 @@ def run_cmake(*args: str, env: dict[str, str] | None = None, check: bool = True)
 
 
 class Project:
-    """A tiny CMake project that includes PolybindDeps.cmake, with a wheelhouse next to it."""
+    """A tiny CMake project that includes ConnectiveDeps.cmake, with a wheelhouse next to it."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -133,12 +133,12 @@ class Project:
         self.wheels.mkdir()
         self.build = root / "build"
 
-    def write(self, toml: str, body: str = "polybind_resolve_dep(fakelib)") -> None:
-        (self.src / "polybind.toml").write_text(toml)
+    def write(self, toml: str, body: str = "connective_resolve_dep(fakelib)") -> None:
+        (self.src / "connective.toml").write_text(toml)
         (self.src / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES NONE)\n"
-            f'include("{CMAKE_DIR.as_posix()}/PolybindDeps.cmake")\n'
-            f"polybind_deps_load()\n{body}\npolybind_deps_record_target()\n"
+            f'include("{CMAKE_DIR.as_posix()}/ConnectiveDeps.cmake")\n'
+            f"connective_deps_load()\n{body}\nconnective_deps_record_target()\n"
         )
 
     @property
@@ -149,17 +149,17 @@ class Project:
 
     def configure(self, *defs: str, check: bool = True, build: Path | None = None) -> subprocess.CompletedProcess[str]:
         return run_cmake("-S", str(self.src), "-B", str(build or self.build),
-                         f"-DPOLYBIND_DEPS_PYTHON={sys.executable}", *defs, env=self.env, check=check)
+                         f"-DCONNECTIVE_DEPS_PYTHON={sys.executable}", *defs, env=self.env, check=check)
 
     def record(self, check: bool = True) -> subprocess.CompletedProcess[str]:
-        return run_cmake("--build", str(self.build), "--target", "polybind_deps_record", env=self.env, check=check)
+        return run_cmake("--build", str(self.build), "--target", "connective_deps_record", env=self.env, check=check)
 
     def state(self, name: str, what: str) -> str:
-        return (self.build / "polybind-deps" / f"{name}.{what}.txt").read_text().strip()
+        return (self.build / "connective-deps" / f"{name}.{what}.txt").read_text().strip()
 
     @property
     def lock(self) -> Lock:
-        return read_lock(self.src / "polybind.lock")
+        return read_lock(self.src / "connective.lock")
 
 
 @pytest.fixture
@@ -177,8 +177,8 @@ def satisfies(version: str, spec: str) -> bool | None:
     directory = tempfile.TemporaryDirectory()
     script = Path(directory.name) / "satisfies.cmake"
     script.write_text(
-        f'include("{CMAKE_DIR.as_posix()}/PolybindDeps.cmake")\n'
-        'polybind_version_satisfies("${V}" "${S}" R)\nmessage("RESULT=${R}")\n'
+        f'include("{CMAKE_DIR.as_posix()}/ConnectiveDeps.cmake")\n'
+        'connective_version_satisfies("${V}" "${S}" R)\nmessage("RESULT=${R}")\n'
     )
     out = run_cmake(f"-DV={version}", f"-DS={spec}", "-P", str(script), check=False)
     if out.returncode != 0:
@@ -225,7 +225,7 @@ def test_python_provider_installs_and_records(project: Project, installer: str) 
     make_wheel(project.wheels, "fakelib", "2.2.0")
     make_wheel(project.wheels, "fakelib", "2.5.0")
     project.write(FAKELIB)
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF", f"-DPOLYBIND_DEPS_PROVIDER={installer}")
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF", f"-DCONNECTIVE_DEPS_PROVIDER={installer}")
     assert f"deps: fakelib 2.5.0 ({installer})" in out.stdout  # the highest in range
     assert project.state("fakelib", "provider") == installer
     assert project.state("fakelib", "tag") == "v2.5.0"
@@ -239,8 +239,8 @@ def test_pinned_python_provider_installs_the_recorded_version(project: Project) 
     make_wheel(project.wheels, "fakelib", "2.2.0")
     make_wheel(project.wheels, "fakelib", "2.5.0")
     project.write(FAKELIB)
-    write_lock(project.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
-    out = project.configure()  # POLYBIND_DEPS_PIN is ON
+    write_lock(project.src / "connective.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
+    out = project.configure()  # CONNECTIVE_DEPS_PIN is ON
     assert "deps: fakelib 2.2.0 (" in out.stdout
     assert "not the tested version" not in out.stdout
 
@@ -249,9 +249,9 @@ def test_pinned_python_provider_replaces_an_installed_version_that_is_not_the_re
     make_wheel(project.wheels, "fakelib", "2.2.0")
     make_wheel(project.wheels, "fakelib", "2.5.0")
     project.write(FAKELIB)
-    assert "deps: fakelib 2.5.0 (" in project.configure("-DPOLYBIND_DEPS_PIN=OFF").stdout  # now 2.5.0 is in the build tree
-    write_lock(project.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
-    out = project.configure("-DPOLYBIND_DEPS_PIN=ON")  # same build tree, in range, but not the recorded version
+    assert "deps: fakelib 2.5.0 (" in project.configure("-DCONNECTIVE_DEPS_PIN=OFF").stdout  # now 2.5.0 is in the build tree
+    write_lock(project.src / "connective.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=ON")  # same build tree, in range, but not the recorded version
     assert "deps: fakelib 2.2.0 (" in out.stdout
     assert "not the tested version" not in out.stdout
 
@@ -266,11 +266,11 @@ def test_python_provider_without_a_lock_takes_the_newest(project: Project) -> No
 def test_python_alias_is_uv_when_found_else_pip(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB)
-    project.configure("-DPOLYBIND_DEPS_PROVIDER=python")
+    project.configure("-DCONNECTIVE_DEPS_PROVIDER=python")
     assert project.state("fakelib", "provider") == ("uv" if UV else "pip")
 
 
-# A module without a command line names its own command; `<PYTHON>` is the interpreter polybind found.
+# A module without a command line names its own command; `<PYTHON>` is the interpreter connective found.
 NO_CLI_CMAKE_DIR = 'python.commands.cmake-dir = ["<PYTHON>", "-c", "print(__import__(\'fakelib\').get_cmake_dir())"]\n'
 
 
@@ -342,13 +342,13 @@ def test_a_wrong_version_is_not_used(project: Project) -> None:
 def test_offline_installs_nothing(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB)
-    out = project.configure("-DPOLYBIND_DEPS_OFFLINE=ON", check=False)
+    out = project.configure("-DCONNECTIVE_DEPS_OFFLINE=ON", check=False)
     assert out.returncode != 0 and "could not get 'fakelib'" in out.stdout
 
 
 def test_optional_dependency_can_be_missing(project: Project) -> None:
     project.write('[deps.fakelib]\nversion-spec = ">=2"\npython = {}\noptional = true\n',
-                  'polybind_resolve_dep(fakelib)\nmessage(STATUS "FOUND=${POLYBIND_DEP_FAKELIB_FOUND}")')
+                  'connective_resolve_dep(fakelib)\nmessage(STATUS "FOUND=${CONNECTIVE_DEP_FAKELIB_FOUND}")')
     out = project.configure()
     assert "optional, so it is left out" in out.stdout and "FOUND=FALSE" in out.stdout
     assert project.state("fakelib", "provider") == "none"
@@ -357,8 +357,8 @@ def test_optional_dependency_can_be_missing(project: Project) -> None:
 def test_skipped_optional_dependency(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write('[deps.fakelib]\npython = {}\noptional = true\n')
-    out = project.configure("-DPOLYBIND_DEPS_SKIP_FAKELIB=ON")
-    assert "skipped (POLYBIND_DEPS_SKIP_FAKELIB)" in out.stdout
+    out = project.configure("-DCONNECTIVE_DEPS_SKIP_FAKELIB=ON")
+    assert "skipped (CONNECTIVE_DEPS_SKIP_FAKELIB)" in out.stdout
 
 
 def test_missing_target_is_an_error(project: Project) -> None:
@@ -370,9 +370,9 @@ def test_missing_target_is_an_error(project: Project) -> None:
 
 def test_found_variables(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
-    project.write(FAKELIB, "polybind_resolve_dep(fakelib)\n"
-                  'message(STATUS "R=${POLYBIND_DEP_FAKELIB_FOUND}/${POLYBIND_DEP_FAKELIB_PROVIDER}/${POLYBIND_DEP_FAKELIB_VERSION}")')
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=pip")
+    project.write(FAKELIB, "connective_resolve_dep(fakelib)\n"
+                  'message(STATUS "R=${CONNECTIVE_DEP_FAKELIB_FOUND}/${CONNECTIVE_DEP_FAKELIB_PROVIDER}/${CONNECTIVE_DEP_FAKELIB_VERSION}")')
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=pip")
     assert "R=TRUE/pip/2.2.0" in out.stdout
 
 
@@ -383,13 +383,13 @@ def fetch_toml(repo: Path, extra: str = "") -> str:
     return f'[deps.fetchlib]\nversion-spec = ">=1,<3"\nfetch.url = "{repo.as_posix()}"\n{extra}'
 
 
-FETCHLIB = "polybind_resolve_dep(fetchlib)"
+FETCHLIB = "connective_resolve_dep(fetchlib)"
 
 
 def test_fetch_provider_picks_the_newest_tag_in_range_and_records_the_commit(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.2.0", "v3.0.0"])
     project.write(fetch_toml(repo), FETCHLIB)
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert "deps: fetchlib 2.2.0 (fetch)" in out.stdout
     commit = git(repo, "rev-parse", "v2.2.0^{commit}")
     assert project.state("fetchlib", "commit") == commit
@@ -402,7 +402,7 @@ def test_pinned_fetch_uses_the_recorded_tag(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.2.0"])
     project.write(fetch_toml(repo), FETCHLIB)
     commit = git(repo, "rev-parse", "v1.0.0^{commit}")
-    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", commit)}))
+    write_lock(project.src / "connective.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", commit)}))
     out = project.configure()
     assert "deps: fetchlib 1.0.0 (fetch)" in out.stdout
 
@@ -411,17 +411,17 @@ def test_pinned_fetch_needs_a_lock(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
     project.write(fetch_toml(repo), FETCHLIB)
     out = project.configure(check=False)
-    assert out.returncode != 0 and "polybind.lock has no tag for it" in out.stdout
+    assert out.returncode != 0 and "connective.lock has no tag for it" in out.stdout
 
 
 def test_a_moved_tag_is_caught_only_when_the_lock_has_a_commit(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
     project.write(fetch_toml(repo), FETCHLIB)
-    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", "0" * 40)}))
+    write_lock(project.src / "connective.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", "0" * 40)}))
     out = project.configure(check=False)
     assert out.returncode != 0 and "The tag was moved" in out.stdout
 
-    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch")}))
+    write_lock(project.src / "connective.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch")}))
     assert "deps: fetchlib 1.0.0 (fetch)" in project.configure(build=project.root / "build2").stdout
 
 
@@ -429,7 +429,7 @@ def test_a_commit_id_works_as_the_tag(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.0.0"])
     project.write(fetch_toml(repo), FETCHLIB)
     first = git(repo, "rev-parse", "v1.0.0^{commit}")
-    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry(first, "fetch")}))
+    write_lock(project.src / "connective.lock", Lock({"fetchlib": LockEntry(first, "fetch")}))
     out = project.configure()
     assert "(fetch)" in out.stdout
     assert project.state("fetchlib", "commit") == first
@@ -439,7 +439,7 @@ def test_a_commit_id_works_as_the_tag(project: Project) -> None:
 def test_fetch_build_options_and_tag_format(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["rel-1.0.0", "rel-2.0.0"])
     project.write(fetch_toml(repo, 'fetch.tag-format = "rel-%s"\nfetch.build-options = { FETCHLIB_OPT = "ON" }\n'), FETCHLIB)
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert "deps: fetchlib 2.0.0 (fetch)" in out.stdout
     assert "fetchlib opt=ON" in out.stdout
     assert project.state("fetchlib", "tag") == "rel-2.0.0"
@@ -459,7 +459,7 @@ def test_fetch_hides_our_module_path_from_the_fetched_project(project: Project) 
     (ours / "Shared.cmake").write_text('message(STATUS "Shared.cmake of the parent")\n')
     project.write(fetch_toml(repo), 'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/mine")\n' + FETCHLIB
                   + '\nmessage(STATUS "module path after: ${CMAKE_MODULE_PATH}")')
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert "Shared.cmake of fetchlib" in out.stdout
     assert "Shared.cmake of the parent" not in out.stdout
     assert "module path after: " + (project.src / "mine").as_posix() in out.stdout  # and ours is back afterwards
@@ -476,14 +476,14 @@ def test_fetch_keeps_module_paths_outside_our_tree(project: Project) -> None:
     outside.mkdir()
     (outside / "Outside.cmake").write_text('message(STATUS "Outside.cmake found")\n')
     project.write(fetch_toml(repo), f'list(APPEND CMAKE_MODULE_PATH "{outside.as_posix()}")\n' + FETCHLIB)
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert "Outside.cmake found" in out.stdout
 
 
 def test_no_tag_in_range(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v5.0.0"])
     project.write(fetch_toml(repo), FETCHLIB)
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF", check=False)
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF", check=False)
     assert out.returncode != 0 and "no tag of" in out.stdout
 
 
@@ -512,81 +512,81 @@ def used(project: Project) -> str:
 
 def test_auto_tries_python_first(both: Project) -> None:
     both.write(both_toml(both))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert used(both) in ("uv", "pip")
 
 
 def test_prefer_provider_in_the_settings(both: Project) -> None:
     both.write(both_toml(both, 'prefer-provider = "fetch"\n'))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert used(both) == "fetch"
 
 
 def test_prefer_variables_win_over_the_settings(both: Project) -> None:
     both.write(both_toml(both, 'prefer-provider = "fetch"\n'))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PREFER_PROVIDER=python")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PREFER_PROVIDER=python")
     assert used(both) in ("uv", "pip")
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PREFER_PROVIDER=python",
-                   "-DPOLYBIND_DEPS_PREFER_PROVIDER_FAKELIB=fetch", build=both.root / "b2")
-    assert (both.root / "b2" / "polybind-deps" / "fakelib.provider.txt").read_text().strip() == "fetch"
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PREFER_PROVIDER=python",
+                   "-DCONNECTIVE_DEPS_PREFER_PROVIDER_FAKELIB=fetch", build=both.root / "b2")
+    assert (both.root / "b2" / "connective-deps" / "fakelib.provider.txt").read_text().strip() == "fetch"
 
 
 def test_the_provider_in_the_lock_goes_first(both: Project) -> None:
     both.write(both_toml(both))
     commit = git(both.repo, "rev-parse", "v2.1.0^{commit}")  # type: ignore[attr-defined]
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.1.0", "fetch", commit)}))
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.1.0", "fetch", commit)}))
     both.configure()
     assert used(both) == "fetch"
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
     both.configure(build=both.root / "b2")
-    assert (both.root / "b2" / "polybind-deps" / "fakelib.provider.txt").read_text().strip() in ("uv", "pip")
+    assert (both.root / "b2" / "connective-deps" / "fakelib.provider.txt").read_text().strip() in ("uv", "pip")
 
 
 def test_prefer_beats_the_lock(both: Project) -> None:
     both.write(both_toml(both, 'prefer-provider = "fetch"\n'))
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.2.0", "pip")}))
     commit = git(both.repo, "rev-parse", "v2.1.0^{commit}")  # type: ignore[attr-defined]
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.1.0", "pip")}))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.1.0", "pip")}))
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert used(both) == "fetch"
     assert both.state("fakelib", "commit") == commit
 
 
 def test_a_forced_provider_is_the_only_one(both: Project) -> None:
     both.write(both_toml(both))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER_FAKELIB=fetch")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PROVIDER_FAKELIB=fetch")
     assert used(both) == "fetch"
     both.write('[deps.fakelib]\nversion-spec = ">=1,<3"\npython = {}\n')  # fetch is off
-    out = both.configure("-DPOLYBIND_DEPS_PROVIDER=fetch", "-DPOLYBIND_DEPS_PIN=OFF", build=both.root / "b2", check=False)
+    out = both.configure("-DCONNECTIVE_DEPS_PROVIDER=fetch", "-DCONNECTIVE_DEPS_PIN=OFF", build=both.root / "b2", check=False)
     assert out.returncode != 0 and "no fetch.url in the settings" in out.stdout
 
 
 def test_provider_lock_uses_only_the_recorded_one(both: Project) -> None:
     both.write(both_toml(both))
     commit = git(both.repo, "rev-parse", "v2.1.0^{commit}")  # type: ignore[attr-defined]
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.1.0", "fetch", commit)}))
-    both.configure("-DPOLYBIND_DEPS_PROVIDER=lock")
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.1.0", "fetch", commit)}))
+    both.configure("-DCONNECTIVE_DEPS_PROVIDER=lock")
     assert used(both) == "fetch"
-    write_lock(both.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.2.0", "uv")}))
-    both.configure("-DPOLYBIND_DEPS_PROVIDER=lock", build=both.root / "b2")
-    assert (both.root / "b2" / "polybind-deps" / "fakelib.provider.txt").read_text().strip() in ("uv", "pip")
+    write_lock(both.src / "connective.lock", Lock({"fakelib": LockEntry("v2.2.0", "uv")}))
+    both.configure("-DCONNECTIVE_DEPS_PROVIDER=lock", build=both.root / "b2")
+    assert (both.root / "b2" / "connective-deps" / "fakelib.provider.txt").read_text().strip() in ("uv", "pip")
 
 
 def test_provider_lock_without_a_record(both: Project) -> None:
     both.write(both_toml(both))
-    out = both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER=lock", check=False)
+    out = both.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PROVIDER=lock", check=False)
     assert out.returncode != 0 and "records none" in out.stdout + out.stderr
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER=lock",
-                   "-DPOLYBIND_DEPS_PROVIDER_FAKELIB=fetch", build=both.root / "b2")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PROVIDER=lock",
+                   "-DCONNECTIVE_DEPS_PROVIDER_FAKELIB=fetch", build=both.root / "b2")
 
 
 def test_prefer_uv_tries_uv_not_python(both: Project) -> None:
     both.write(both_toml(both, 'prefer-provider = "pip"\n'))
-    both.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    both.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     assert used(both) == "pip"
 
 
-@pytest.mark.parametrize("variable", ["POLYBIND_DEPS_PROVIDER", "POLYBIND_DEPS_PREFER_PROVIDER"])
+@pytest.mark.parametrize("variable", ["CONNECTIVE_DEPS_PROVIDER", "CONNECTIVE_DEPS_PREFER_PROVIDER"])
 def test_an_unknown_provider_is_an_error(both: Project, variable: str) -> None:
     both.write(both_toml(both))
     out = both.configure(f"-D{variable}=conda", check=False)
@@ -600,10 +600,10 @@ def test_the_system_provider(project: Project) -> None:
     (prefix / "fakelibConfigVersion.cmake").write_text(
         'set(PACKAGE_VERSION "2.0.0")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n')
     project.write(FAKELIB)
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}")
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}")
     assert "deps: fakelib 2.0.0 (system)" in out.stdout
     project.write(FAKELIB.replace("<3", "<2"))
-    assert project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}",
+    assert project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}",
                              build=project.root / "b2", check=False).returncode != 0
 
 
@@ -613,15 +613,15 @@ def test_the_system_provider(project: Project) -> None:
 def test_a_version_that_is_not_the_recorded_one_warns_or_fails(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB)
-    write_lock(project.src / "polybind.lock", Lock({"fakelib": LockEntry("v2.1.0", "pip")}))
+    write_lock(project.src / "connective.lock", Lock({"fakelib": LockEntry("v2.1.0", "pip")}))
     # Offline, so the recorded 2.1.0 cannot be installed and 2.2.0 (in range) is used.
-    out = project.configure("-DPOLYBIND_DEPS_OFFLINE=ON", check=False)
+    out = project.configure("-DCONNECTIVE_DEPS_OFFLINE=ON", check=False)
     assert out.returncode != 0  # nothing importable offline
-    out = project.configure("-DPOLYBIND_DEPS_PIN=OFF", build=project.root / "b2")  # now install, no lock use
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF", build=project.root / "b2")  # now install, no lock use
     assert "deps: fakelib 2.2.0" in out.stdout
-    out = project.configure("-DPOLYBIND_DEPS_PIN=ON", "-DPOLYBIND_DEPS_OFFLINE=ON", build=project.root / "b2", check=False)
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=ON", "-DCONNECTIVE_DEPS_OFFLINE=ON", build=project.root / "b2", check=False)
     assert "not the tested version" in out.stdout
-    strict = project.configure("-DPOLYBIND_DEPS_PIN=ON", "-DPOLYBIND_DEPS_OFFLINE=ON", "-DPOLYBIND_DEPS_STRICT=ON",
+    strict = project.configure("-DCONNECTIVE_DEPS_PIN=ON", "-DCONNECTIVE_DEPS_OFFLINE=ON", "-DCONNECTIVE_DEPS_STRICT=ON",
                                build=project.root / "b2", check=False)
     assert strict.returncode != 0 and "not the tested version" in strict.stdout
 
@@ -634,14 +634,14 @@ def test_record_refuses_when_the_build_was_pinned(project: Project) -> None:
     project.write(FAKELIB)
     project.configure()  # PIN is ON
     out = project.record(check=False)
-    assert out.returncode != 0 and "POLYBIND_DEPS_PIN is ON" in out.stdout
-    assert not (project.src / "polybind.lock").exists()
+    assert out.returncode != 0 and "CONNECTIVE_DEPS_PIN is ON" in out.stdout
+    assert not (project.src / "connective.lock").exists()
 
 
 def test_record_needs_a_resolved_build(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB + '[deps.other]\npython = {}\n')  # never resolved by the CMakeLists
-    project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     out = project.record(check=False)
     assert out.returncode != 0 and "the build did not resolve other" in out.stdout
 
@@ -649,12 +649,12 @@ def test_record_needs_a_resolved_build(project: Project) -> None:
 def test_record_keeps_what_this_build_did_not_use(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB + '[deps.maybe]\noptional = true\npython = {}\n',
-                  "polybind_resolve_dep(fakelib)\npolybind_resolve_dep(maybe)")
-    write_lock(project.src / "polybind.lock", Lock({
+                  "connective_resolve_dep(fakelib)\nconnective_resolve_dep(maybe)")
+    write_lock(project.src / "connective.lock", Lock({
         "maybe": LockEntry("v1.0.0", "pip"),
         "gone": LockEntry("v9.9.9", "fetch"),  # not declared any more: kept, validate warns about it
     }))
-    project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     project.record()
     entries = project.lock.entries
     assert entries["fakelib"].tag == "v2.2.0"
@@ -668,7 +668,7 @@ def test_record_does_not_record_the_system(project: Project) -> None:
     (prefix / "fakelibConfig.cmake").write_text("add_library(fakelib::fakelib INTERFACE IMPORTED)\n")
     (prefix / "fakelibConfigVersion.cmake").write_text('set(PACKAGE_VERSION "2.0.0")\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n')
     project.write(FAKELIB)
-    project.configure("-DPOLYBIND_DEPS_PIN=OFF", "-DPOLYBIND_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}")
+    project.configure("-DCONNECTIVE_DEPS_PIN=OFF", "-DCONNECTIVE_DEPS_PROVIDER=system", f"-DCMAKE_PREFIX_PATH={prefix.parent}")
     out = project.record()
     assert "came from the system" in out.stdout
     assert project.lock.entries == {}
@@ -677,12 +677,12 @@ def test_record_does_not_record_the_system(project: Project) -> None:
 def test_the_lock_is_a_configure_dependency_and_the_roundtrip_is_stable(project: Project) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write(FAKELIB)
-    project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     project.record()
-    first = (project.src / "polybind.lock").read_text()
-    project.configure("-DPOLYBIND_DEPS_PIN=OFF")
+    first = (project.src / "connective.lock").read_text()
+    project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
     project.record()
-    assert (project.src / "polybind.lock").read_text() == first
+    assert (project.src / "connective.lock").read_text() == first
 
 
 # --------------------------------------------------------------------------- errors of the loader
@@ -695,16 +695,16 @@ def test_load_reports_bad_settings(project: Project) -> None:
 
 
 def test_resolve_needs_load_and_a_declared_dependency(project: Project) -> None:
-    project.write(FAKELIB, "polybind_resolve_dep(unknown)")
+    project.write(FAKELIB, "connective_resolve_dep(unknown)")
     out = project.configure(check=False)
     assert out.returncode != 0 and "'unknown' is not declared" in out.stdout
 
 
 def test_cmake_dir_command() -> None:
-    out = subprocess.run([sys.executable, "-m", "polybind", "cmake-dir"], cwd=REPO_ROOT,
+    out = subprocess.run([sys.executable, "-m", "connective", "cmake-dir"], cwd=REPO_ROOT,
                          capture_output=True, text=True, check=False)
     assert out.returncode == 0
-    assert (Path(out.stdout.strip()) / "PolybindDeps.cmake").is_file()
+    assert (Path(out.stdout.strip()) / "ConnectiveDeps.cmake").is_file()
 
 
 # --------------------------------------------------------------------------- a vendored resolver: no Python at configure time
@@ -717,7 +717,7 @@ def test_a_moved_tag_runs_none_of_its_code(project: Project) -> None:
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "x"], check=True)
     subprocess.run(["git", "-C", str(repo), "tag", "-f", "v1.0.0"], check=True)
     project.write(fetch_toml(repo), FETCHLIB)
-    write_lock(project.src / "polybind.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", "0" * 40)}))
+    write_lock(project.src / "connective.lock", Lock({"fetchlib": LockEntry("v1.0.0", "fetch", "0" * 40)}))
     for _ in range(2):  # a second configure of the same build directory must not slip through
         out = project.configure(check=False)
         assert out.returncode != 0 and "The tag was moved" in out.stdout + out.stderr
@@ -728,17 +728,17 @@ def test_vendored_resolver_fetches_without_python(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0", "v2.2.0"])
     toml = fetch_toml(repo)
     project.write(toml, FETCHLIB)
-    (project.src / "polybind.lock").write_text(
+    (project.src / "connective.lock").write_text(
         'schema = 1\n\n[deps.fetchlib]\ntag = "v1.0.0"\nprovider = "fetch"\n', encoding="utf-8")
     vend = project.root / "vend"
-    subprocess.run([sys.executable, "-m", "polybind", "vendor", "--deps", "--root", str(project.src), str(vend)],
+    subprocess.run([sys.executable, "-m", "connective", "vendor", "--deps", "--root", str(project.src), str(vend)],
                    check=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     (project.src / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES NONE)\n"
-        f'include("{vend.as_posix()}/polybind/PolybindDeps.cmake")\n'
-        f'polybind_deps_load()\n{FETCHLIB}\npolybind_deps_record_target()\n')
-    # Not even a broken interpreter is looked at: fetch is forced, and the settings come from polybind.lock.
-    out = run_cmake("-S", str(project.src), "-B", str(project.build), "-DPOLYBIND_DEPS_PROVIDER=fetch",
-                    "-DPOLYBIND_DEPS_PYTHON=/nonexistent/python", "--log-level=VERBOSE", env={"PYTHONPATH": ""})
+        f'include("{vend.as_posix()}/connective/ConnectiveDeps.cmake")\n'
+        f'connective_deps_load()\n{FETCHLIB}\nconnective_deps_record_target()\n')
+    # Not even a broken interpreter is looked at: fetch is forced, and the settings come from connective.lock.
+    out = run_cmake("-S", str(project.src), "-B", str(project.build), "-DCONNECTIVE_DEPS_PROVIDER=fetch",
+                    "-DCONNECTIVE_DEPS_PYTHON=/nonexistent/python", "--log-level=VERBOSE", env={"PYTHONPATH": ""})
     assert "deps: fetchlib 1.0.0 (fetch)" in out.stdout  # the tag of the lock, not the newest
-    assert "no polybind_deps_record target" in out.stdout
+    assert "no connective_deps_record target" in out.stdout

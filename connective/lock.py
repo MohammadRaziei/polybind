@@ -1,9 +1,9 @@
 """
-polybind.lock
+connective.lock
 ~~~~~~~~~~~~~
-``polybind.lock``: the tag and the provider that delivered each dependency.
+``connective.lock``: the tag and the provider that delivered each dependency.
 
-A separate file at the project root, written only by ``polybind deps record``::
+A separate file at the project root, written only by ``connective deps record``::
 
     schema = 1
 
@@ -22,9 +22,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from polybind.config import SCHEMA_VERSION, ConfigError, read_toml, unknown_key
+from connective.config import SCHEMA_VERSION, ConfigError, read_toml, unknown_key
 
-LOCK_FILE = "polybind.lock"
+LOCK_FILE = "connective.lock"
 LOCK_PROVIDERS = ("fetch", "uv", "pip")
 DEFAULT_TAG_FORMAT = "v%s"
 
@@ -33,7 +33,7 @@ _VERSION = re.compile(r"^[0-9]+(\.[0-9A-Za-z]+)*$")
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _ENTRY_KEYS = {"tag", "provider", "commit"}
 
-HEADER = "# polybind.lock: written by polybind (`sync`, `upgrade`, `deps record`). Do not edit by hand.\n"
+HEADER = "# connective.lock: written by connective (`sync`, `upgrade`, `deps record`). Do not edit by hand.\n"
 
 
 class LockError(ConfigError):
@@ -52,14 +52,14 @@ class Lock:
     entries: dict[str, LockEntry] = field(default_factory=dict)
     # name -> the resolved settings, so that CMake can fetch with no Python
     settings: dict[str, dict] = field(default_factory=dict)
-    # written by `polybind sync`: who wrote the vendored copy, and the sha256 of each of its files
-    polybind_version: str | None = None
+    # written by `connective sync`: who wrote the vendored copy, and the sha256 of each of its files
+    connective_version: str | None = None
     vendor_files: dict[str, str] = field(default_factory=dict)
     # the settings file this lock belongs to, relative to the lock
     owner: str | None = None
 
 
-SETTINGS_FILES = ("polybind.toml", "pyproject.toml")
+SETTINGS_FILES = ("connective.toml", "pyproject.toml")
 
 
 def default_owner(root: Path) -> str | None:
@@ -129,8 +129,8 @@ def read_lock(path: Path) -> Lock:
     data = read_toml(path)
     origin = str(path)
     for key in data:
-        if key not in ("schema", "deps", "polybind", "vendor"):
-            raise _unknown("section", key, {"schema", "deps", "polybind", "vendor"}, origin)
+        if key not in ("schema", "deps", "connective", "vendor"):
+            raise _unknown("section", key, {"schema", "deps", "connective", "vendor"}, origin)
     schema = data.get("schema")
     if isinstance(schema, bool) or schema != SCHEMA_VERSION:
         raise LockError(f"{origin}: schema must be {SCHEMA_VERSION}")
@@ -138,15 +138,15 @@ def read_lock(path: Path) -> Lock:
     if not isinstance(deps, dict):
         raise LockError(f"{origin}: [deps] must be a table")
     lock = Lock()
-    tool, vendored = data.get("polybind", {}), data.get("vendor", {})
+    tool, vendored = data.get("connective", {}), data.get("vendor", {})
     files = vendored.get("files", {}) if isinstance(vendored, dict) else None
     if not isinstance(tool, dict) or not isinstance(files, dict) or not all(isinstance(v, str) for v in files.values()):
-        raise LockError(f"{origin}: [polybind] and [vendor.files] must be tables of strings")
-    lock.polybind_version = tool.get("version")
+        raise LockError(f"{origin}: [connective] and [vendor.files] must be tables of strings")
+    lock.connective_version = tool.get("version")
     lock.vendor_files = dict(files)
     lock.owner = tool.get("settings")
     if lock.owner is not None and lock.owner not in SETTINGS_FILES:
-        raise LockError(f"{origin}: polybind.settings must be one of {', '.join(SETTINGS_FILES)}")
+        raise LockError(f"{origin}: connective.settings must be one of {', '.join(SETTINGS_FILES)}")
     for name, body in deps.items():
         if isinstance(body, dict) and "settings" in body:
             body = dict(body)
@@ -197,9 +197,9 @@ def _key(name: str) -> str:
 
 def render_lock(lock: Lock) -> str:
     lines = [HEADER.rstrip("\n"), "", f"schema = {SCHEMA_VERSION}"]
-    tool = [("version", lock.polybind_version), ("settings", lock.owner)]
+    tool = [("version", lock.connective_version), ("settings", lock.owner)]
     if any(value for _key_, value in tool):  # version first: CMake reads it right after the header
-        lines += ["", "[polybind]", *(f"{key} = {json.dumps(value)}" for key, value in tool if value)]
+        lines += ["", "[connective]", *(f"{key} = {json.dumps(value)}" for key, value in tool if value)]
     if lock.vendor_files:
         lines += ["", "[vendor.files]"]
         lines += [f"{json.dumps(name)} = {json.dumps(digest)}" for name, digest in sorted(lock.vendor_files.items())]

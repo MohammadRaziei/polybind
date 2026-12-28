@@ -1,7 +1,7 @@
 """
-polybind.update
+connective.update
 ~~~~~~~~~~~~~~~
-``polybind deps update [NAME...]`` moves the pins in ``polybind.lock`` to the newest git tag that ``version-spec``
+``connective deps update [NAME...]`` moves the pins in ``connective.lock`` to the newest git tag that ``version-spec``
 allows. The settings are not changed, and nothing is built: a new pin is untested until the project is.
 """
 
@@ -11,10 +11,10 @@ import argparse
 import subprocess
 from typing import Any
 
-from polybind.config import load_config
-from polybind.deps import Dependency, declared_settings, load_dependencies
-from polybind.errors import PolybindError
-from polybind.lock import (
+from connective.config import load_config
+from connective.deps import Dependency, declared_settings, load_dependencies
+from connective.errors import ConnectiveError
+from connective.lock import (
     LOCK_FILE,
     Lock,
     LockEntry,
@@ -33,7 +33,7 @@ def _numbers(version: str) -> tuple[int, ...]:
 
 
 def satisfies(version: str, spec: str) -> bool:
-    """The rules of ``polybind_version_satisfies`` in PolybindDeps.cmake; ``version`` is plain numbers."""
+    """The rules of ``connective_version_satisfies`` in ConnectiveDeps.cmake; ``version`` is plain numbers."""
     have = _numbers(version)
     for clause in filter(None, spec.replace(" ", "").split(",")):
         op = clause.rstrip("0123456789.")
@@ -42,7 +42,7 @@ def satisfies(version: str, spec: str) -> bool:
         if op == "~=":
             prefix = [int(p) for p in text.split(".")][:-1]
             if not prefix:
-                raise PolybindError(f"'~={text}' needs at least two numbers")
+                raise ConnectiveError(f"'~={text}' needs at least two numbers")
             upper = (*prefix[:-1], prefix[-1] + 1)
             ok = want <= have < upper
         else:
@@ -59,7 +59,7 @@ def remote_tags(url: str) -> dict[str, str]:
         out = subprocess.run(["git", "ls-remote", "--tags", url], capture_output=True, text=True, timeout=60, check=True)
     except (OSError, subprocess.SubprocessError) as exc:
         why = (getattr(exc, "stderr", None) or str(exc)).strip()
-        raise PolybindError(f"cannot list the tags of {url}: {why}") from exc
+        raise ConnectiveError(f"cannot list the tags of {url}: {why}") from exc
     tags: dict[str, str] = {}
     for line in out.stdout.splitlines():
         commit, ref = line.split("\t", 1)
@@ -85,9 +85,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     deps = load_dependencies(load_config(args.root))
     for name in args.names:
         if name not in deps.deps:
-            raise PolybindError(f"'{name}' is not a declared dependency")
+            raise ConnectiveError(f"'{name}' is not a declared dependency")
         if deps.deps[name].fetch is None:
-            raise PolybindError(f"'{name}' has no fetch.url, so there are no git tags to read")
+            raise ConnectiveError(f"'{name}' has no fetch.url, so there are no git tags to read")
     path = args.root / LOCK_FILE
     lock = read_lock(path) if path.is_file() else Lock()
     changed = False
@@ -99,7 +99,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         tags = remote_tags(dep.fetch.url)
         tag = newest(dep, tags)
         if tag is None:
-            raise PolybindError(f"{name}: no tag of {dep.fetch.url} satisfies '{dep.version_spec}' "
+            raise ConnectiveError(f"{name}: no tag of {dep.fetch.url} satisfies '{dep.version_spec}' "
                                 f"(tag-format {dep.tag_format})")
         old = lock.entries.get(name)
         provider = old.provider if old else "fetch"
@@ -118,7 +118,7 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 
 def add_commands(add: Any) -> None:
-    """Register ``polybind deps update``."""
+    """Register ``connective deps update``."""
     p = add("update", "move the locked tags to the newest that version-spec allows", cmd_update)
     p.add_argument("names", nargs="*", metavar="NAME", help="dependencies to update (default: all)")
     p.add_argument("--dry-run", action="store_true", help="show the changes, write nothing")

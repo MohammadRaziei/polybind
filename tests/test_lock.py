@@ -1,4 +1,4 @@
-"""tests/test_lock.py: ``polybind.lock`` (spec section 9)."""
+"""tests/test_lock.py: ``connective.lock`` (spec section 9)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from polybind.lock import (
+from connective.lock import (
     Lock,
     LockEntry,
     LockError,
@@ -20,7 +20,7 @@ COMMIT = "1cc8355a90720d282e5b66fdb06063396d9194f4"
 
 
 def lock_file(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "polybind.lock"
+    path = tmp_path / "connective.lock"
     path.write_text(text)
     return path
 
@@ -33,7 +33,7 @@ def test_roundtrip(tmp_path: Path) -> None:
             "a.b": LockEntry("v1.0.0", "pip"),
         }
     )
-    path = tmp_path / "polybind.lock"
+    path = tmp_path / "connective.lock"
     write_lock(path, lock)
     assert read_lock(path) == lock
 
@@ -43,7 +43,7 @@ def test_render_is_sorted_and_stable() -> None:
     text = render_lock(lock)
     assert text.index("[deps.alpha]") < text.index("[deps.zeta]")
     assert text == render_lock(lock)
-    assert text.startswith("# polybind.lock")
+    assert text.startswith("# connective.lock")
     assert f'commit   = "{COMMIT}"' in text
 
 
@@ -80,7 +80,7 @@ def test_invalid(tmp_path: Path, text: str, message: str) -> None:
 
 def test_write_refuses_an_invalid_entry(tmp_path: Path) -> None:
     with pytest.raises(LockError):
-        write_lock(tmp_path / "polybind.lock", Lock({"x": LockEntry("v1", "uv", COMMIT)}))
+        write_lock(tmp_path / "connective.lock", Lock({"x": LockEntry("v1", "uv", COMMIT)}))
 
 
 def test_tag_to_version() -> None:

@@ -1,4 +1,4 @@
-"""tests/test_metadata.py: polybind.metadata, the scikit-build-core provider (spec 7.2)."""
+"""tests/test_metadata.py: connective.metadata, the scikit-build-core provider (spec 7.2)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from polybind.config import ConfigError, read_toml
-from polybind.metadata import Provider
-from polybind.version import VersionError
+from connective.config import ConfigError, read_toml
+from connective.metadata import Provider
+from connective.version import VersionError
 
 SETTINGS = """\
 schema = 1
@@ -39,7 +39,7 @@ python = {}
 
 
 def provider(tmp_path: Path, toml: str = SETTINGS) -> Provider:
-    (tmp_path / "polybind.toml").write_text(toml)
+    (tmp_path / "connective.toml").write_text(toml)
     return Provider(tmp_path)
 
 
@@ -73,8 +73,8 @@ def test_extras_without_a_dynamic_field_are_an_error(tmp_path: Path) -> None:
         provider(tmp_path).dynamic_metadata({}, {"dynamic": ["dependencies"]})
 
 
-def test_polybind_never_lists_itself(tmp_path: Path) -> None:
-    toml = '[deps.polybind]\nruntime = true\npython = {}\n[deps.other]\nruntime = true\npython.package = "POLYBIND"\n'
+def test_connective_never_lists_itself(tmp_path: Path) -> None:
+    toml = '[deps.connective]\nruntime = true\npython = {}\n[deps.other]\nruntime = true\npython.package = "CONNECTIVE"\n'
     p = provider(tmp_path, toml)
     assert p.get_requires_for_dynamic_metadata({}) == []
     assert p.dynamic_metadata({}, {"dynamic": ["dependencies"]}) == {"dependencies": []}
@@ -91,13 +91,13 @@ def test_bad_settings_are_reported(tmp_path: Path) -> None:
 
 
 def test_the_current_directory_is_the_default_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "polybind.toml").write_text(SETTINGS)
+    (tmp_path / "connective.toml").write_text(SETTINGS)
     monkeypatch.chdir(tmp_path)
     assert Provider().get_requires_for_dynamic_metadata({}) == ["liburlparser>=2.2.0,<3", "mbedtls>=0.3,<0.4"]
 
 
 def test_settings_in_pyproject_work_too(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[tool.polybind.deps.mbedtls]\npython = {}\n')
+    (tmp_path / "pyproject.toml").write_text('[tool.connective.deps.mbedtls]\npython = {}\n')
     assert Provider(tmp_path).get_requires_for_dynamic_metadata({}) == ["mbedtls"]
 
 
@@ -108,7 +108,7 @@ needs_skbuild = pytest.mark.skipif(not SKBUILD, reason="needs scikit-build-core"
 
 PYPROJECT = """\
 [build-system]
-requires = ["scikit-build-core", "polybind"]
+requires = ["scikit-build-core", "connective"]
 build-backend = "scikit_build_core.build"
 
 [project]
@@ -117,7 +117,7 @@ version = "0.1.0"
 dynamic = ["dependencies", "optional-dependencies"]
 
 [[tool.dynamic-metadata]]
-provider = "polybind.metadata"
+provider = "connective.metadata"
 
 [tool.scikit-build]
 wheel.packages = ["demo"]
@@ -130,7 +130,7 @@ def make_project(root: Path) -> Path:
     (root / "demo" / "__init__.py").write_text("")
     (root / "pyproject.toml").write_text(PYPROJECT)
     (root / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.21)\nproject(demo LANGUAGES NONE)\n")
-    (root / "polybind.toml").write_text(SETTINGS)
+    (root / "connective.toml").write_text(SETTINGS)
     return root
 
 
@@ -138,11 +138,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def entry_points_dir(dest: Path) -> Path:
-    """A dist-info with the entry points from our own pyproject.toml: polybind is on sys.path here, but not installed."""
+    """A dist-info with the entry points from our own pyproject.toml: connective is on sys.path here, but not installed."""
     groups = read_toml(REPO_ROOT / "pyproject.toml")["project"]["entry-points"]
-    info = dest / "ep" / "polybind-0.0.0.dist-info"
+    info = dest / "ep" / "connective-0.0.0.dist-info"
     info.mkdir(parents=True)
-    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: polybind\nVersion: 0.0.0\n")
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: connective\nVersion: 0.0.0\n")
     text = ""
     for group, table in groups.items():
         text += f"[{group}]\n" + "".join(f"{name} = {target}\n" for name, target in table.items()) + "\n"
@@ -167,7 +167,7 @@ def test_scikit_build_core_asks_for_the_build_requirements(tmp_path: Path) -> No
     got = json.loads(out.stdout.splitlines()[-1])
     assert "liburlparser>=2.2.0,<3" in got
     assert "mbedtls>=0.3,<0.4" in got
-    assert not any(item.startswith("polybind") for item in got)
+    assert not any(item.startswith("connective") for item in got)
 
 
 @needs_skbuild
@@ -236,9 +236,9 @@ def make_versioned_project(root: Path, backend: str) -> Path:
         (root / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.21)\nproject(demo LANGUAGES NONE)\n")
     else:
         text = (
-            '[build-system]\nrequires = ["hatchling", "polybind"]\nbuild-backend = "hatchling.build"\n\n'
+            '[build-system]\nrequires = ["hatchling", "connective"]\nbuild-backend = "hatchling.build"\n\n'
             '[project]\nname = "demo"\ndynamic = ["version"]\n\n'
-            '[tool.hatch.version]\nsource = "polybind"\n\n[tool.hatch.build.targets.wheel]\npackages = ["demo"]\n'
+            '[tool.hatch.version]\nsource = "connective"\n\n[tool.hatch.build.targets.wheel]\npackages = ["demo"]\n'
         )
     (root / "pyproject.toml").write_text(text)
     return root

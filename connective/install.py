@@ -1,16 +1,16 @@
 """
-polybind.install
+connective.install
 ~~~~~~~~~~~~~~~~
-``polybind deps install``: put the Python requirements of a project into an environment, without installing the project.
+``connective deps install``: put the Python requirements of a project into an environment, without installing the project.
 
 Two sources, merged and de-duplicated:
 
 * ``pyproject.toml``, read only: ``[build-system].requires`` (nanobind, scikit-build-core, ...), ``[project].dependencies``,
   ``[project.optional-dependencies]`` and ``[dependency-groups]`` (PEP 735, ``include-group`` followed);
-* the native dependencies of polybind itself that are pip packages (``[deps]``, ``[optional-deps]``), see :mod:`polybind.deps`.
+* the native dependencies of connective itself that are pip packages (``[deps]``, ``[optional-deps]``), see :mod:`connective.deps`.
 
 Kinds (spec.md, section 7.3): ``build``, ``runtime``, ``extra:<name>``, ``group:<name>``, ``all`` (every one of them).
-polybind itself is never installed by this: it is the program that is running.
+connective itself is never installed by this: it is the program that is running.
 """
 
 from __future__ import annotations
@@ -24,10 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from polybind.config import ConfigError, read_toml
-from polybind.deps import Dependencies, requirements
+from connective.config import ConfigError, read_toml
+from connective.deps import Dependencies, requirements
 
-SELF = "polybind"
+SELF = "connective"
 DEFAULT_KINDS = ("build", "runtime")
 
 _NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -108,7 +108,7 @@ def expand_kinds(kinds: list[str], project: ProjectRequirements, deps: Dependenc
 
 
 def gather(project: ProjectRequirements, deps: Dependencies, kinds: list[str]) -> list[str]:
-    """The requirements of ``kinds``, ``pyproject.toml`` first, without duplicates and without polybind itself."""
+    """The requirements of ``kinds``, ``pyproject.toml`` first, without duplicates and without connective itself."""
     kinds = expand_kinds(kinds, project, deps)
     # a group that is installed is a group that is selected: its buildtime entries join `build`
     selected = tuple(k[len("extra:") :] for k in kinds if k.startswith("extra:") and k[len("extra:") :] in deps.groups)

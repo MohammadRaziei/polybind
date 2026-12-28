@@ -96,7 +96,7 @@ keep = [d.scaled(srcf, 3) for _ in range(50)]
 gc.collect()
 out["new"]["owned_memory"] = all(k.ravel().tolist() == [0.0, 3.0, 6.0, 9.0, 12.0, 15.0] for k in keep)
 
-# two classes, one function: polybind::in gives each class the method of its own kind
+# two classes, one function: connective::in gives each class the method of its own kind
 bx, cr = d.Box(), d.Crate()
 out["classes"] = {
     "methods": [hasattr(d.Box, n) and hasattr(d.Crate, n) for n in ("grow_inplace", "times", "joined")],

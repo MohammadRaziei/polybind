@@ -6,6 +6,14 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.14.0]
+
+### Changed
+
+- **Breaking:** renamed from polybind to connective: package, command (also `cnv`), `[tool.connective]`,
+  `connective.toml`, `connective.lock`, the CMake files, functions, variables and targets, and the C++ namespace.
+  There is no compatibility layer: rename these in your project.
+
 ## [0.13.2] - 2026-12-28
 
 ### Deprecated

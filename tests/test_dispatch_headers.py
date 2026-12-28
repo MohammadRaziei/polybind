@@ -1,10 +1,10 @@
 """
 tests/test_dispatch_headers.py
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-The C++ dispatch helpers (``polybind/dispatch.hpp``, ``polybind/nanobind.hpp``) and the CMake target ``polybind::polybind``.
+The C++ dispatch helpers (``connective/dispatch.hpp``, ``connective/nanobind.hpp``) and the CMake target ``connective::connective``.
 
 * The target is checked by a CMake configure only (fast): from the installed package (``find_package``) and from a copy made by
-  ``polybind vendor`` (``include``), with ``POLYBIND_LINT`` on and off.
+  ``connective vendor`` (``include``), with ``CONNECTIVE_LINT`` on and off.
 * The behaviour is checked on a toy module (``tests/data/dispatch_module.cpp``) that is compiled through CMake against the target
   and run by ``tests/data/dispatch_checks.py``: marked ``native``, it needs CMake, a C++ compiler, nanobind and numpy.
 """
@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind import vendor
-from polybind.deps import CMAKE_DIR
+from connective import vendor
+from connective.deps import CMAKE_DIR
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(__file__).resolve().parent / "data"
@@ -43,11 +43,11 @@ PROBE = """\
 cmake_minimum_required(VERSION 3.20)
 project(probe LANGUAGES NONE)
 {setup}
-if(NOT TARGET polybind::polybind)
+if(NOT TARGET connective::connective)
     message(FATAL_ERROR "no target")
 endif()
-get_target_property(_inc polybind::polybind INTERFACE_INCLUDE_DIRECTORIES)
-get_target_property(_def polybind::polybind INTERFACE_COMPILE_DEFINITIONS)
+get_target_property(_inc connective::connective INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(_def connective::connective INTERFACE_COMPILE_DEFINITIONS)
 message(STATUS "INCLUDE=${{_inc}}")
 message(STATUS "DEFINITIONS=${{_def}}")
 """
@@ -68,43 +68,43 @@ def _probe(tmp_path: Path, setup: str, *flags: str) -> dict[str, str]:
 
 
 def _find_package_setup() -> str:
-    return f'find_package(polybind CONFIG REQUIRED PATHS "{CMAKE_DIR.as_posix()}" NO_DEFAULT_PATH)'
+    return f'find_package(connective CONFIG REQUIRED PATHS "{CMAKE_DIR.as_posix()}" NO_DEFAULT_PATH)'
 
 
 @needs_cmake
 def test_the_target_of_the_installed_package_adds_the_include_path(tmp_path: Path) -> None:
     found = _probe(tmp_path, _find_package_setup())
-    assert Path(found["INCLUDE"]) == (REPO_ROOT / "polybind" / "include").resolve()
-    assert (Path(found["INCLUDE"]) / "polybind" / "dispatch.hpp").is_file()
+    assert Path(found["INCLUDE"]) == (REPO_ROOT / "connective" / "include").resolve()
+    assert (Path(found["INCLUDE"]) / "connective" / "dispatch.hpp").is_file()
     assert found["DEFINITIONS"].endswith("NOTFOUND")  # lint is on: nothing is defined
 
 
 @needs_cmake
-def test_the_target_of_a_vendored_copy_adds_the_directory_that_holds_polybind(tmp_path: Path) -> None:
+def test_the_target_of_a_vendored_copy_adds_the_directory_that_holds_connective(tmp_path: Path) -> None:
     vendor.vendor(tmp_path / "third_party")
-    config = (tmp_path / "third_party" / "polybind" / "polybind-config.cmake").as_posix()
+    config = (tmp_path / "third_party" / "connective" / "connective-config.cmake").as_posix()
     found = _probe(tmp_path, f'include("{config}")')
     assert Path(found["INCLUDE"]) == (tmp_path / "third_party").resolve()
-    assert (Path(found["INCLUDE"]) / "polybind" / "nanobind.hpp").is_file()
+    assert (Path(found["INCLUDE"]) / "connective" / "nanobind.hpp").is_file()
 
 
 @needs_cmake
 @pytest.mark.parametrize("mode", ["installed", "vendored"])
-def test_polybind_lint_off_defines_it_for_whatever_links_the_target(tmp_path: Path, mode: str) -> None:
+def test_connective_lint_off_defines_it_for_whatever_links_the_target(tmp_path: Path, mode: str) -> None:
     if mode == "installed":
         setup = _find_package_setup()
     else:
         vendor.vendor(tmp_path / "third_party")
-        setup = f'include("{(tmp_path / "third_party" / "polybind" / "polybind-config.cmake").as_posix()}")'
-    assert _probe(tmp_path, setup, "-DPOLYBIND_LINT=OFF")["DEFINITIONS"] == "POLYBIND_LINT=0"
+        setup = f'include("{(tmp_path / "third_party" / "connective" / "connective-config.cmake").as_posix()}")'
+    assert _probe(tmp_path, setup, "-DCONNECTIVE_LINT=OFF")["DEFINITIONS"] == "CONNECTIVE_LINT=0"
 
 
 @needs_cmake
 def test_the_target_finds_no_binding_library_and_links_none(tmp_path: Path) -> None:
-    # polybind::polybind is only an include path: the project's own find_package(nanobind) is not needed to configure it
+    # connective::connective is only an include path: the project's own find_package(nanobind) is not needed to configure it
     found = _probe(tmp_path, _find_package_setup())
     assert "nanobind" not in found["INCLUDE"]
-    text = (REPO_ROOT / "polybind" / "cmake" / "polybind-config.cmake").read_text(encoding="utf-8")
+    text = (REPO_ROOT / "connective" / "cmake" / "connective-config.cmake").read_text(encoding="utf-8")
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))  # the usage in the comments is not code
     assert "find_package(nanobind" not in code and "target_link_libraries" not in code
 
@@ -113,13 +113,13 @@ def test_the_target_finds_no_binding_library_and_links_none(tmp_path: Path) -> N
 def test_a_config_without_headers_is_not_found(tmp_path: Path) -> None:
     lonely = tmp_path / "lonely"
     lonely.mkdir()
-    shutil.copy(REPO_ROOT / "polybind" / "cmake" / "polybind-config.cmake", lonely)
+    shutil.copy(REPO_ROOT / "connective" / "cmake" / "connective-config.cmake", lonely)
     src = tmp_path / "probe"
     src.mkdir()
     (src / "CMakeLists.txt").write_text(
         'cmake_minimum_required(VERSION 3.20)\nproject(p LANGUAGES NONE)\n'
-        f'find_package(polybind CONFIG QUIET PATHS "{lonely.as_posix()}" NO_DEFAULT_PATH)\n'
-        'if(polybind_FOUND)\n    message(FATAL_ERROR "found")\nendif()\n',
+        f'find_package(connective CONFIG QUIET PATHS "{lonely.as_posix()}" NO_DEFAULT_PATH)\n'
+        'if(connective_FOUND)\n    message(FATAL_ERROR "found")\nendif()\n',
         encoding="utf-8",
     )
     out = _cmake("-S", src, "-B", tmp_path / "build")
@@ -138,7 +138,7 @@ execute_process(COMMAND "${{Python_EXECUTABLE}}" -m nanobind --cmake_dir OUTPUT_
 find_package(nanobind CONFIG REQUIRED PATHS "${{NB_DIR}}" NO_DEFAULT_PATH)
 {setup}
 nanobind_add_module(dispatch_module NB_STATIC dispatch_module.cpp)
-target_link_libraries(dispatch_module PRIVATE polybind::polybind)
+target_link_libraries(dispatch_module PRIVATE connective::connective)
 set_target_properties(dispatch_module PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 """
 
@@ -190,14 +190,14 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
 
 @pytest.fixture(scope="module")
 def vendored(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
-    """The toy module built against a copy made by `polybind vendor` (include), lint off."""
+    """The toy module built against a copy made by `connective vendor` (include), lint off."""
     reason = _why_not_native()
     if reason:
         pytest.skip(reason)
     root = tmp_path_factory.mktemp("vendored")
     vendor.vendor(root / "third_party")
-    config = (root / "third_party" / "polybind" / "polybind-config.cmake").as_posix()
-    module_dir = _build(root, f'include("{config}")', "-DPOLYBIND_LINT=OFF")
+    config = (root / "third_party" / "connective" / "connective-config.cmake").as_posix()
+    module_dir = _build(root, f'include("{config}")', "-DCONNECTIVE_LINT=OFF")
     return module_dir, _run_checks(module_dir)
 
 
@@ -282,7 +282,7 @@ class TestBehaviour:
     def test_the_garbage_collector_does_not_free_the_type_of_array(self, request, which) -> None:
         assert self.results(request, which)["array_type_under_gc"] == 0
 
-    def test_polybind_in_gives_each_class_the_method_of_its_own_kind(self, request, which) -> None:
+    def test_connective_in_gives_each_class_the_method_of_its_own_kind(self, request, which) -> None:
         c = self.results(request, which)["classes"]
         assert c["methods"] == [True, True, True]  # grow_inplace, times, joined: a method of Box and of Crate
         assert c["chain"] == [[3, 4, 5], [15, 25]]
@@ -298,7 +298,7 @@ class TestBehaviour:
 
 @pytest.fixture(scope="module")
 def without_numpy(installed: tuple[Path, dict]) -> dict:
-    """The arrays of polybind::own_array in an interpreter where NumPy is not installed (import numpy fails)."""
+    """The arrays of connective::own_array in an interpreter where NumPy is not installed (import numpy fails)."""
     return _run_checks(installed[0], "dispatch_nonumpy_checks.py")
 
 
@@ -306,7 +306,7 @@ def without_numpy(installed: tuple[Path, dict]) -> dict:
 class TestOwnArray:
     def test_an_array_needs_no_numpy_and_numpy_is_never_imported(self, without_numpy: dict) -> None:
         assert without_numpy["numpy_imported"] is False
-        assert without_numpy["type"] == ["Array", "polybind"]
+        assert without_numpy["type"] == ["Array", "connective"]
         assert without_numpy["int32"] == [[2, 3], "i", "int32", [[0, 2, 4], [6, 8, 10]], [[0, 2, 4], [6, 8, 10]]]  # 0..5 times 2
         assert without_numpy["float64"] == [[2, 3], "d", "float64", [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]]]  # 0.5 * 2 + 1 ("each")
         assert without_numpy["input_unchanged"] == [[0, 1, 2], [3, 4, 5]]
@@ -334,7 +334,7 @@ class TestOwnArray:
 
     def test_with_numpy_an_array_turns_into_numpy_arrays_that_share_its_memory(self, installed: tuple[Path, dict]) -> None:
         a = installed[1]["array_with_numpy"]
-        assert a["type"] == ["Array", "polybind"]  # not a numpy array: it needs none
+        assert a["type"] == ["Array", "connective"]  # not a numpy array: it needs none
         assert a["numpy"][:3] == ["numpy", "int32", [2, 3]]
         written = [[100, 2, 4], [6, 8, 10]]  # one write, by numpy.asarray: the Array, x.numpy() and from_dlpack all see it
         assert a["after_write_through_numpy"] == [written] * 3
@@ -357,9 +357,9 @@ class TestOwnArray:
 def test_lint_warns_when_the_module_is_imported(installed: tuple[Path, dict]) -> None:
     warnings = installed[1]["import_warnings"]
     assert len(warnings) == 2
-    assert warnings[0].startswith("RuntimeWarning: polybind: 'add3' changes its first parameter")
+    assert warnings[0].startswith("RuntimeWarning: connective: 'add3' changes its first parameter")
     assert "does not end with _inplace" in warnings[0]
-    assert warnings[1].startswith("RuntimeWarning: polybind: 'peek_inplace' ends with _inplace")
+    assert warnings[1].startswith("RuntimeWarning: connective: 'peek_inplace' ends with _inplace")
     assert "takes the first parameter as const" in warnings[1]
 
 
@@ -368,7 +368,7 @@ def test_lint_is_an_error_under_w_error(installed: tuple[Path, dict]) -> None:
     env = {**os.environ, "PYTHONPATH": str(installed[0])}
     out = subprocess.run([sys.executable, "-W", "error::RuntimeWarning", "-c", "import dispatch_module"], capture_output=True, text=True, env=env)
     assert out.returncode != 0
-    assert "polybind: 'add3'" in out.stderr
+    assert "connective: 'add3'" in out.stderr
 
 
 @pytest.mark.native

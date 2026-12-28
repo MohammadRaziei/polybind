@@ -1,4 +1,4 @@
-"""tests/test_version_cargo.py: ``polybind version`` with a ``Cargo.toml`` as the source.
+"""tests/test_version_cargo.py: ``connective version`` with a ``Cargo.toml`` as the source.
 
 This is the layout maturin projects use: ``dynamic = ["version"]`` in ``[project]`` and the version in ``[package]``.
 """
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.version import (
+from connective.cli import main as cli_main
+from connective.version import (
     CargoSource,
     PyprojectSource,
     VersionError,

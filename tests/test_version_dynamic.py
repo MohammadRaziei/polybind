@@ -1,4 +1,4 @@
-"""tests/test_version_dynamic.py: ``polybind version`` follows the build backend to the file that holds a dynamic version."""
+"""tests/test_version_dynamic.py: ``connective version`` follows the build backend to the file that holds a dynamic version."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from polybind.cli import main as cli_main
-from polybind.version import (
+from connective.cli import main as cli_main
+from connective.version import (
     PlainFileSource,
     PoetrySource,
     PythonSource,

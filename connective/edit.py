@@ -1,7 +1,7 @@
 """
-polybind.edit
+connective.edit
 ~~~~~~~~~~~~~
-``polybind deps add`` and ``deps remove``: write or delete the tables of one dependency in the settings file, and nothing
+``connective deps add`` and ``deps remove``: write or delete the tables of one dependency in the settings file, and nothing
 else (comments and layout stay). Before a file is written, the new text is parsed and compared with what was asked for.
 """
 
@@ -15,8 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from polybind.config import CONFIG_FILE, PYPROJECT_FILE, ConfigError, load_config, read_toml
-from polybind.lock import LOCK_FILE, read_lock, write_lock
+from connective.config import CONFIG_FILE, PYPROJECT_FILE, ConfigError, load_config, read_toml
+from connective.lock import LOCK_FILE, read_lock, write_lock
 
 # a table header on a line of its own: bare or "quoted" keys joined by dots
 _KEY = r"(?:[A-Za-z0-9_-]+|\"[^\"\n]*\")"
@@ -33,7 +33,7 @@ def _target_file(root: Path) -> tuple[Path, list[str]]:
     if (root / CONFIG_FILE).is_file():
         return root / CONFIG_FILE, []
     if (root / PYPROJECT_FILE).is_file():
-        return root / PYPROJECT_FILE, ["tool", "polybind"]
+        return root / PYPROJECT_FILE, ["tool", "connective"]
     raise ConfigError(f"{root}: no {PYPROJECT_FILE} or {CONFIG_FILE}")
 
 
@@ -44,10 +44,10 @@ def _table(data: dict[str, Any], prefix: list[str]) -> dict[str, Any]:
 
 
 def _commit(root: Path, path: Path, text: str, expected: dict[str, Any], dry_run: bool) -> None:
-    """Write ``text`` to ``path`` if it parses, its dependencies are valid and its polybind settings are ``expected``."""
-    from polybind.deps import load_dependencies  # noqa: PLC0415 (deps imports this module)
+    """Write ``text`` to ``path`` if it parses, its dependencies are valid and its connective settings are ``expected``."""
+    from connective.deps import load_dependencies  # noqa: PLC0415 (deps imports this module)
 
-    prefix = [] if path.name == CONFIG_FILE else ["tool", "polybind"]
+    prefix = [] if path.name == CONFIG_FILE else ["tool", "connective"]
     with tempfile.TemporaryDirectory() as directory:
         trial = Path(directory) / path.name
         trial.write_bytes(text.encode("utf-8"))
@@ -107,14 +107,14 @@ def cmd_add(args: argparse.Namespace) -> int:
     group = ["optional-deps", args.group] if args.group else ["deps"]
     merged = load_config(root).data
     if name in _table(merged, group):
-        raise ConfigError(f"'{name}' is already a dependency (remove it first: polybind deps remove {name})")
+        raise ConfigError(f"'{name}' is already a dependency (remove it first: connective deps remove {name})")
 
     text = path.read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines()
     block = render(prefix, name, args)
 
-    # after the last polybind table and before the comments of whatever follows; else at the end
+    # after the last connective table and before the comments of whatever follows; else at the end
     at = len(lines)
     own = [i for i, line in enumerate(lines) if (k := _keys(line)) and prefix and k[: len(prefix)] == prefix]
     if own:
@@ -133,12 +133,12 @@ def cmd_add(args: argparse.Namespace) -> int:
     _commit(root, path, new, expected, args.dry_run)
     print("\n".join(block))
     if not args.dry_run:
-        extra = " (and polybind sync)" if load_config(root).get("vendor", "deps") else ""
-        print(f"\nadded to {path.name}. Next: polybind deps install, build, then polybind deps record{extra}")
+        extra = " (and connective sync)" if load_config(root).get("vendor", "deps") else ""
+        print(f"\nadded to {path.name}. Next: connective deps install, build, then connective deps record{extra}")
         if _parsed_block(block, [*prefix, *group, name]).get("runtime"):
             targets = " ".join(args.target)
-            print(f"\nA run-time dependency also needs, in CMakeLists.txt:\n  polybind_resolve_dep({name})\n"
-                  f"  target_link_libraries(<module> PRIVATE {targets})\n  polybind_package(<package-dir> TARGET <module>)")
+            print(f"\nA run-time dependency also needs, in CMakeLists.txt:\n  connective_resolve_dep({name})\n"
+                  f"  target_link_libraries(<module> PRIVATE {targets})\n  connective_package(<package-dir> TARGET <module>)")
     return 0
 
 
@@ -202,7 +202,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
 
 
 def add_commands(add: Any) -> None:
-    """``add(name, help, handler)`` is the helper of ``polybind deps``."""
+    """``add(name, help, handler)`` is the helper of ``connective deps``."""
     p = add("add", "declare a dependency in the settings", cmd_add)
     p.add_argument("name")
     p.add_argument("--target", action="append", default=[], help="a CMake target to link; repeatable")

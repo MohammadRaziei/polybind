@@ -1,5 +1,5 @@
 """Run by tests/test_dispatch_headers.py in a fresh interpreter against the module built from dispatch_module.cpp, as if NumPy
-were not installed (a None in sys.modules makes `import numpy` fail): the arrays of polybind::own_array need none; prints one
+were not installed (a None in sys.modules makes `import numpy` fail): the arrays of connective::own_array need none; prints one
 JSON object."""
 import array
 import json

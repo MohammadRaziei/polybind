@@ -1,9 +1,9 @@
 """
-polybind.repair
+connective.repair
 ~~~~~~~~~~~~~~~
-``polybind repair -w DIR WHEEL``: run auditwheel, delocate or delvewheel on a wheel, leaving out the shared libraries of the
+``connective repair -w DIR WHEEL``: run auditwheel, delocate or delvewheel on a wheel, leaving out the shared libraries of the
 run-time dependencies (their own wheels bring them). Their names are the ones the build recorded in ``bundle.json``.
-Needs the tool of the platform: ``pip install "polybind[repair]"``. It does not replace these tools, it calls them.
+Needs the tool of the platform: ``pip install "connective[repair]"``. It does not replace these tools, it calls them.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-from polybind.config import load_config
-from polybind.deps import load_dependencies
-from polybind.errors import PolybindError
+from connective.config import load_config
+from connective.deps import load_dependencies
+from connective.errors import ConnectiveError
 
 _MACOS_ARCHS = {"universal2": "x86_64,arm64", "x86_64": "x86_64", "arm64": "arm64"}
 
@@ -27,28 +27,28 @@ def _without_report(wheel: str, root: Path) -> None:
     """A wheel with no ``bundle.json``: whether that is fine depends on the settings of the project in ``root``."""
     config = load_config(root)
     if not config.sources:
-        print(f"polybind repair: warning: {wheel} has no polybind_runtime/bundle.json and {root} has no polybind settings: "
+        print(f"connective repair: warning: {wheel} has no connective_runtime/bundle.json and {root} has no connective settings: "
               "every library is copied into the wheel", file=sys.stderr)
         return
     deps = load_dependencies(config)
     found = [d.name for table in (deps.deps, *deps.groups.values()) for d in table.values() if d.runtime]
     if found:
-        raise PolybindError(f"{wheel}: no polybind_runtime/bundle.json, but {', '.join(found)} is a run-time dependency whose "
-                            "libraries must stay out of the wheel; call polybind_package() in CMake")
+        raise ConnectiveError(f"{wheel}: no connective_runtime/bundle.json, but {', '.join(found)} is a run-time dependency whose "
+                            "libraries must stay out of the wheel; call connective_package() in CMake")
 
 
 def runtime_libraries(wheel: Path, root: Path | None = None) -> list[str]:
     root = root or Path.cwd()
     try:
         with zipfile.ZipFile(wheel) as archive:
-            reports = [n for n in archive.namelist() if n.endswith("polybind_runtime/bundle.json")]
+            reports = [n for n in archive.namelist() if n.endswith("connective_runtime/bundle.json")]
             if not reports:
                 _without_report(wheel.name, root)
             data = [json.loads(archive.read(n)) for n in reports]
     except (OSError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
-        raise PolybindError(f"{wheel}: cannot be read ({exc})") from exc
+        raise ConnectiveError(f"{wheel}: cannot be read ({exc})") from exc
     if any("runtime_libraries" not in d for d in data):
-        raise PolybindError(f"{wheel.name}: built with an older polybind, which did not record the library names")
+        raise ConnectiveError(f"{wheel.name}: built with an older connective, which did not record the library names")
     return sorted({name for d in data for name in d["runtime_libraries"]})
 
 
@@ -75,7 +75,7 @@ def command(wheel: Path, destination: Path, libraries: list[str], extra: list[st
             args += ["--exclude", name]
         args += ["-w", str(destination)]
     else:
-        raise PolybindError(f"{wheel.name}: no repair tool for the platform '{platform}'")
+        raise ConnectiveError(f"{wheel.name}: no repair tool for the platform '{platform}'")
     return [tool, *args, *extra, str(wheel)]
 
 
@@ -83,13 +83,13 @@ def cmd_repair(args: argparse.Namespace) -> int:
     call = command(args.wheel, args.wheel_dir, runtime_libraries(args.wheel), args.tool_args)
     program = shutil.which(call[0])
     if program is None:
-        raise PolybindError(f'{call[0]} is not installed (pip install "polybind[repair]")')
+        raise ConnectiveError(f'{call[0]} is not installed (pip install "connective[repair]")')
     print("+ " + " ".join(call), flush=True)
     return subprocess.run([program, *call[1:]], check=False).returncode
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind repair``."""
+    """Register ``connective repair``."""
     p = subs.add_parser("repair", help="run the wheel repair tool of the platform, without the run-time libraries")
     p.add_argument("wheel", type=Path)
     p.add_argument("-w", "--wheel-dir", type=Path, required=True, help="where the repaired wheel goes")

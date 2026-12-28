@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from polybind.build import installed
+from connective.build import installed
 
 
 def run(cwd: Path, *args: object) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-m", "polybind", "build", *map(str, args)], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "connective", "build", *map(str, args)], cwd=cwd, capture_output=True, text=True)
 
 
 @pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
@@ -24,7 +24,7 @@ def test_cpp_configures_builds_and_tests(tmp_path: Path) -> None:
     assert not (tmp_path / "build").exists()
     out = run(tmp_path, "cpp", "-DWHAT=true", "--provider", "lock")
     assert out.returncode == 0, out.stdout + out.stderr
-    assert "-DPOLYBIND_DEPS_PROVIDER=lock" in out.stdout and "ctest" in out.stdout
+    assert "-DCONNECTIVE_DEPS_PROVIDER=lock" in out.stdout and "ctest" in out.stdout
     assert run(tmp_path, "cpp", "-DWHAT=false").returncode == 1
 
 
@@ -61,7 +61,7 @@ def test_python_repairs_a_platform_wheel(tmp_path: Path) -> None:
         'PyMODINIT_FUNC PyInit_demo(void) { return getenv("DEMO") ? NULL : PyModule_Create(&m); }\n')
     out = run(tmp_path, "python", "--no-isolation")
     assert out.returncode == 0, out.stdout + out.stderr
-    assert "polybind repair" in out.stdout or "-m polybind repair" in out.stdout
+    assert "connective repair" in out.stdout or "-m connective repair" in out.stdout
     assert any("manylinux" in wheel.name for wheel in (tmp_path / "dist").glob("*.whl"))
 
 

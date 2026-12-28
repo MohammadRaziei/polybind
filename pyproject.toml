@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "polybind"
-version = "0.13.2"
+name = "connective"
+version = "0.14.0"
 description = "Helper for hybrid C++/Python projects: one project version, native dependencies, and type-dispatching Python classes from .pyi stubs"
 readme = "README.md"
 license = { text = "MIT" }
@@ -14,7 +14,7 @@ authors = [
 ]
 keywords = ["binding", "nanobind", "pybind11", "cython", "cpp", "template", "wrapper"]
 classifiers = [
-    "Development Status :: 7 - Inactive",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
@@ -45,25 +45,26 @@ build = [
 test = ["pytest", "pytest-xdist", "ruff"]       # what `ctest` runs: ruff and pytest (see CMakeLists.txt)
 
 [project.scripts]
-polybind = "polybind.__main__:main"
+connective = "connective.__main__:main"
+cnv = "connective.__main__:main"
 
-# scikit-build-core dynamic metadata (spec 7.2): `[[tool.dynamic-metadata]] provider = "polybind.metadata"`
+# scikit-build-core dynamic metadata (spec 7.2): `[[tool.dynamic-metadata]] provider = "connective.metadata"`
 [project.entry-points."dynamic_metadata.provider"]
-"polybind.metadata" = "polybind.metadata:Provider"
+"connective.metadata" = "connective.metadata:Provider"
 
-# hatch version source (spec 4): `[tool.hatch.version] source = "polybind"`
+# hatch version source (spec 4): `[tool.hatch.version] source = "connective"`
 [project.entry-points.hatch]
-polybind = "polybind.hatch_plugin"
+connective = "connective.hatch_plugin"
 
 [project.urls]
-Homepage = "https://github.com/mohammadraziei/polybind"
-Issues   = "https://github.com/mohammadraziei/polybind/issues"
+Homepage = "https://github.com/zerocost-dev/connective"
+Issues   = "https://github.com/zerocost-dev/connective/issues"
 
 # ---------------------------------------------------------------------------
 # Hatch
 # ---------------------------------------------------------------------------
 [tool.hatch.build.targets.wheel]
-packages = ["polybind"]
+packages = ["connective"]
 
 # ---------------------------------------------------------------------------
 # Ruff
@@ -92,11 +93,11 @@ markers = [
 # Coverage
 # ---------------------------------------------------------------------------
 [tool.coverage.run]
-source   = ["polybind"]
+source   = ["connective"]
 branch   = true                        # measure branch coverage too
 parallel = false
 omit     = [
-    "polybind/__main__.py",            # CLI boilerplate; tested via subprocess
+    "connective/__main__.py",            # CLI boilerplate; tested via subprocess
 ]
 
 [tool.coverage.report]

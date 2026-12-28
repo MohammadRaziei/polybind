@@ -1,17 +1,17 @@
 """
-polybind.wrap
+connective.wrap
 ~~~~~~~~~~~~~
-``polybind wrap``: one Python class per C++ template from a ``.pyi`` stub file. Classes named
+``connective wrap``: one Python class per C++ template from a ``.pyi`` stub file. Classes named
 ``Box__int32``, ``Box__float64`` become a single ``Box`` that dispatches on the argument types or on
 ``dtypes=[...]``. The stub can come from nanobind, pybind11 or Cython. The generator itself is
-:mod:`polybind.core`.
+:mod:`connective.core`.
 
 Usage::
 
-    polybind wrap _novasvg.pyi
-    polybind wrap _novasvg.pyi -o novasvg.py
-    polybind wrap _novasvg.pyi --module-name novasvg --verbose
-    polybind wrap _novasvg.pyi --dry-run
+    connective wrap _novasvg.pyi
+    connective wrap _novasvg.pyi -o novasvg.py
+    connective wrap _novasvg.pyi --module-name novasvg --verbose
+    connective wrap _novasvg.pyi --dry-run
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from polybind.errors import PolybindError
+from connective.errors import ConnectiveError
 
 
 def default_output(pyi_path: Path) -> Path:
@@ -32,7 +32,7 @@ def default_output(pyi_path: Path) -> Path:
 
 def _print_summary(groups: list[Any], output_path: Path) -> None:
     print(f"\n{'─' * 52}")
-    print(f"  polybind  →  {output_path}")
+    print(f"  connective  →  {output_path}")
     print(f"{'─' * 52}")
     for g in sorted(groups, key=lambda x: x.base_name):
         print(f"\n  class {g.base_name}")
@@ -44,28 +44,28 @@ def _print_summary(groups: list[Any], output_path: Path) -> None:
 
 
 def cmd_wrap(args: argparse.Namespace) -> int:
-    from polybind.core import PolybindGenerator
+    from connective.core import ConnectiveGenerator
 
     pyi_path: Path = args.pyi
     if not pyi_path.exists():
-        raise PolybindError(f"{pyi_path}: file not found")
+        raise ConnectiveError(f"{pyi_path}: file not found")
     if pyi_path.suffix != ".pyi":
         print(
-            f"polybind: warning: expected a .pyi file, got '{pyi_path.suffix}'. Continuing anyway.",
+            f"connective: warning: expected a .pyi file, got '{pyi_path.suffix}'. Continuing anyway.",
             file=sys.stderr,
         )
     output_path: Path = args.output or default_output(pyi_path)
 
     try:
-        generator = PolybindGenerator(pyi_path, module_name=args.module_name)
+        generator = ConnectiveGenerator(pyi_path, module_name=args.module_name)
         if args.dry_run:
             print(generator.generate_source())
             return 0
         groups = generator.run(output_path)
     except ValueError as exc:  # the stub is not one the generator can handle
-        raise PolybindError(f"{pyi_path}: {exc}") from exc
+        raise ConnectiveError(f"{pyi_path}: {exc}") from exc
     except Exception as exc:  # noqa: BLE001 -- a bug: say so, keep the traceback for -v
-        print(f"polybind: error: unexpected error: {exc}", file=sys.stderr)
+        print(f"connective: error: unexpected error: {exc}", file=sys.stderr)
         if args.verbose:
             import traceback
 
@@ -80,7 +80,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind wrap``."""
+    """Register ``connective wrap``."""
     p = subs.add_parser(
         "wrap",
         help="one Python class for the C++ template variants in a .pyi stub",

@@ -1,5 +1,5 @@
 """
-polybind.version
+connective.version
 ~~~~~~~~~~~~~~~~
 Version and git-tag manager, generalised from httpp's ``version.py``.
 
@@ -12,12 +12,12 @@ One source of truth per project, either
   ``[workspace.package]``), or a file with nothing but ``X.Y.Z``.
 
 When ``[project]`` says ``dynamic = ["version"]``, the build backend's own setting says where the version is, and
-polybind follows it: hatch (``[tool.hatch.version] path``), maturin (``Cargo.toml``), setuptools
+connective follows it: hatch (``[tool.hatch.version] path``), maturin (``Cargo.toml``), setuptools
 (``[tool.setuptools.dynamic] version`` with ``attr`` or ``file``), flit (the module), pdm
 (``[tool.pdm.version] path``) and scikit-build-core (``[tool.scikit-build.metadata.version] input``).
 
-Settings (``--file``, ``--prefix``, ``--tag-format``) can live in ``polybind.toml`` or
-``[tool.polybind.version]`` of pyproject.toml; see :mod:`polybind.config`.
+Settings (``--file``, ``--prefix``, ``--tag-format``) can live in ``connective.toml`` or
+``[tool.connective.version]`` of pyproject.toml; see :mod:`connective.config`.
 
 Files that must repeat the version (``Cargo.toml``, ``build.zig.zon``, README snippets, ...) are listed as
 ``[[version.sync]]`` tables, each a ``file`` and a ``regex`` with the named group ``(?P<version>...)``; every
@@ -25,18 +25,18 @@ command that writes the version writes them too.
 
 Usage::
 
-    polybind version                    show X.Y.Z
-    polybind version minor              show the minor part
-    polybind version major +            major += 1
-    polybind version patch +2           patch += 2
-    polybind version minor -5           minor -= 5 (never below 0)
-    polybind version patch 4            patch = 4
-    polybind version set 1.2.3          set the whole version (a leading v is fine)
-    polybind version tag                show the latest git tag
-    polybind version tag set            set the version from the latest tag
-    polybind version tag create [what]  commit and tag (major|minor|patch|X.Y.Z)
-    polybind version sync               write the version into the [[version.sync]] files
-    polybind version check              exit 1 if a [[version.sync]] file or the latest tag differs
+    connective version                    show X.Y.Z
+    connective version minor              show the minor part
+    connective version major +            major += 1
+    connective version patch +2           patch += 2
+    connective version minor -5           minor -= 5 (never below 0)
+    connective version patch 4            patch = 4
+    connective version set 1.2.3          set the whole version (a leading v is fine)
+    connective version tag                show the latest git tag
+    connective version tag set            set the version from the latest tag
+    connective version tag create [what]  commit and tag (major|minor|patch|X.Y.Z)
+    connective version sync               write the version into the [[version.sync]] files
+    connective version check              exit 1 if a [[version.sync]] file or the latest tag differs
 """
 
 from __future__ import annotations
@@ -50,11 +50,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from polybind.config import load_config
-from polybind.errors import PolybindError
+from connective.config import load_config
+from connective.errors import ConnectiveError
 
 if TYPE_CHECKING:
-    from polybind.config import Config
+    from connective.config import Config
 
     Source = "HeaderSource | PythonSource | PyprojectSource | CargoSource | PoetrySource | PlainFileSource"
 
@@ -68,7 +68,7 @@ _DEFINE_ANY = re.compile(
 )
 
 
-class VersionError(PolybindError):
+class VersionError(ConnectiveError):
     """A problem the user can fix (bad input, missing source, git refused)."""
 
 
@@ -839,7 +839,7 @@ def _add_common(parser: argparse.ArgumentParser, *, sub: bool) -> None:
 
 
 def _run(args: argparse.Namespace) -> int:
-    """Settings: command line > polybind.toml > [tool.polybind] in pyproject.toml > built-in default."""
+    """Settings: command line > connective.toml > [tool.connective] in pyproject.toml > built-in default."""
     args.root = args.root.resolve()
     config = load_config(args.root)
     file = args.file
@@ -852,7 +852,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind version``."""
+    """Register ``connective version``."""
     parser = subs.add_parser(
         "version",
         help="show, change and tag the project version",

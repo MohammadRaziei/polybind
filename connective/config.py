@@ -1,14 +1,14 @@
 """
-polybind.config
+connective.config
 ~~~~~~~~~~~~~~~
-Project settings for polybind, read from TOML.
+Project settings for connective, read from TOML.
 
 Two places, same keys, merged in this order (later wins)::
 
-    pyproject.toml   [tool.polybind] ...
-    polybind.toml    top level, no "tool.polybind" prefix
+    pyproject.toml   [tool.connective] ...
+    connective.toml    top level, no "tool.connective" prefix
 
-The command line wins over both. Example ``polybind.toml``::
+The command line wins over both. Example ``connective.toml``::
 
     schema = 1
 
@@ -22,10 +22,10 @@ The command line wins over both. Example ``polybind.toml``::
     regex = '(?m)^version = "(?P<version>[^"]*)"'
 
 Top level: ``schema`` (``1``), and the sections ``version`` (checked key by key), ``wrap``,
-``deps`` and ``optional-deps`` (checked by :mod:`polybind.deps`).
+``deps`` and ``optional-deps`` (checked by :mod:`connective.deps`).
 
 TOML is read with ``tomllib`` (Python 3.11+) or its backport ``tomli`` (``pip install tomli``,
-installed automatically on older Pythons). A project that has no polybind settings never
+installed automatically on older Pythons). A project that has no connective settings never
 needs either.
 """
 
@@ -39,9 +39,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from polybind.errors import PolybindError
+from connective.errors import ConnectiveError
 
-CONFIG_FILE = "polybind.toml"
+CONFIG_FILE = "connective.toml"
 PYPROJECT_FILE = "pyproject.toml"
 SCHEMA_VERSION = 1
 
@@ -58,7 +58,7 @@ SCHEMA: dict[str, set[str] | None] = {
 SYNC_KEYS = {"file", "regex", "expect"}
 
 
-class ConfigError(PolybindError):
+class ConfigError(ConnectiveError):
     """Unreadable or invalid settings."""
 
 
@@ -171,13 +171,13 @@ def load_config(root: Path) -> Config:
     config = Config()
 
     pyproject = root / PYPROJECT_FILE
-    # Do not need a TOML reader for projects that never mention polybind.
-    if pyproject.is_file() and "tool.polybind" in pyproject.read_text(encoding="utf-8"):
-        table = read_toml(pyproject).get("tool", {}).get("polybind")
+    # Do not need a TOML reader for projects that never mention connective.
+    if pyproject.is_file() and "tool.connective" in pyproject.read_text(encoding="utf-8"):
+        table = read_toml(pyproject).get("tool", {}).get("connective")
         if table is not None:
             if not isinstance(table, dict):
-                raise ConfigError(f"{pyproject}: [tool.polybind] must be a table")
-            validate(table, f"{pyproject} [tool.polybind]")
+                raise ConfigError(f"{pyproject}: [tool.connective] must be a table")
+            validate(table, f"{pyproject} [tool.connective]")
             config.data = deep_merge(config.data, table)
             config.sources.append(pyproject)
 
@@ -193,7 +193,7 @@ def load_config(root: Path) -> Config:
 def cmd_config(args: argparse.Namespace) -> int:
     config = load_config(args.root.resolve())
     if not config.sources:
-        print("no polybind settings found")
+        print("no connective settings found")
         return 0
     for source in config.sources:
         print(f"# {source}")
@@ -202,12 +202,12 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind config``."""
+    """Register ``connective config``."""
     p = subs.add_parser(
         "config",
         help="show the effective settings and the files they come from",
-        description="Show the effective polybind settings: [tool.polybind] of pyproject.toml "
-        "merged with polybind.toml (the latter wins), as JSON.",
+        description="Show the effective connective settings: [tool.connective] of pyproject.toml "
+        "merged with connective.toml (the latter wins), as JSON.",
     )
     p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
     p.set_defaults(func=cmd_config)

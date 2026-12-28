@@ -1,4 +1,4 @@
-"""``polybind sync``, ``upgrade`` and ``repair`` (spec 16)."""
+"""``connective sync``, ``upgrade`` and ``repair`` (spec 16)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ import zipfile
 
 import pytest
 
-from polybind import repair, sync, vendor
-from polybind.errors import PolybindError
-from polybind.lock import read_lock
+from connective import repair, sync, vendor
+from connective.errors import ConnectiveError
+from connective.lock import read_lock
 
-SETTINGS = '[build-system]\nrequires = ["polybind>=0.1.0",  # keep this comment\n]\n\n[tool.polybind.vendor]\npath = "cmake/vendor"\n'
+SETTINGS = '[build-system]\nrequires = ["connective>=0.1.0",  # keep this comment\n]\n\n[tool.connective.vendor]\npath = "cmake/vendor"\n'
 
 
 @pytest.fixture(autouse=True)
@@ -26,13 +26,13 @@ def project(tmp_path):
 
 
 def copy_of(project):
-    return project / "cmake/vendor/polybind"
+    return project / "cmake/vendor/connective"
 
 
 def test_sync_writes_the_copy_and_the_lock(project):
     names = sync.sync(project)
-    lock = read_lock(project / "polybind.lock")
-    assert lock.polybind_version == "9.0.0" and sorted(lock.vendor_files) == names
+    lock = read_lock(project / "connective.lock")
+    assert lock.connective_version == "9.0.0" and sorted(lock.vendor_files) == names
     assert sync.check(project) == []
 
 
@@ -40,7 +40,7 @@ def test_a_file_changed_by_hand_is_kept(project):
     sync.sync(project)
     (copy_of(project) / "dispatch.hpp").write_text("mine")
     assert any("dispatch.hpp" in p for p in sync.check(project))
-    with pytest.raises(PolybindError, match="changed by hand"):
+    with pytest.raises(ConnectiveError, match="changed by hand"):
         sync.sync(project)
     assert (copy_of(project) / "dispatch.hpp").read_text() == "mine"
     sync.sync(project, force=True)
@@ -54,29 +54,29 @@ def test_an_old_vendored_copy_is_taken_over(project):
 
 
 def test_upgrade_edits_only_the_version(project):
-    (project / "requirements-dev.txt").write_bytes(b"polybind>=0.1.0\r\nother>=1\r\n")
+    (project / "requirements-dev.txt").write_bytes(b"connective>=0.1.0\r\nother>=1\r\n")
     assert sync.upgrade(project, dry_run=True) and "0.1.0" in (project / "pyproject.toml").read_text()
     sync.upgrade(project)
     assert (project / "pyproject.toml").read_text() == SETTINGS.replace("0.1.0", "9.0.0")
-    assert (project / "requirements-dev.txt").read_bytes() == b"polybind>=9.0.0\r\nother>=1\r\n"
+    assert (project / "requirements-dev.txt").read_bytes() == b"connective>=9.0.0\r\nother>=1\r\n"
 
 
 def test_upgrade_does_not_downgrade(project):
     (project / "pyproject.toml").write_text(SETTINGS.replace("0.1.0", "10.0"))
-    with pytest.raises(PolybindError, match="newer than the installed"):
+    with pytest.raises(ConnectiveError, match="newer than the installed"):
         sync.upgrade(project)
 
 
 def test_the_path_stays_inside_the_project(project):
     (project / "pyproject.toml").write_text(SETTINGS.replace("cmake/vendor", "../out"))
-    with pytest.raises(PolybindError, match="inside the project"):
+    with pytest.raises(ConnectiveError, match="inside the project"):
         sync.sync(project)
 
 
 def wheel(tmp_path, platform, report):
     path = tmp_path / f"demo-1.0-cp39-cp39-{platform}.whl"
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("demo/polybind_runtime/bundle.json", json.dumps(report))
+        archive.writestr("demo/connective_runtime/bundle.json", json.dumps(report))
     return path
 
 
@@ -95,12 +95,12 @@ def test_repair_leaves_out_the_runtime_libraries(tmp_path, platform, library, to
 
 
 def test_repair_needs_the_recorded_names(tmp_path):
-    with pytest.raises(PolybindError, match="older polybind"):
+    with pytest.raises(ConnectiveError, match="older connective"):
         repair.runtime_libraries(wheel(tmp_path, "win32", {}))
 
 
 def test_the_old_vendor_check_still_works_on_a_synced_copy(project, monkeypatch):
-    from polybind.cli import main
+    from connective.cli import main
 
     sync.sync(project)
     monkeypatch.chdir(project)

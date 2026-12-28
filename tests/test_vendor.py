@@ -1,4 +1,4 @@
-"""tests/test_vendor.py: ``polybind vendor`` copies the C++ dispatch helpers into a project and ``--check`` finds a stale copy."""
+"""tests/test_vendor.py: ``connective vendor`` copies the C++ dispatch helpers into a project and ``--check`` finds a stale copy."""
 
 from __future__ import annotations
 
@@ -11,106 +11,106 @@ from pathlib import Path
 
 import pytest
 
-from polybind import vendor
-from polybind.config import load_config
-from polybind.deps import export, load_dependencies
-from polybind.lock import Lock, read_lock
+from connective import vendor
+from connective.config import load_config
+from connective.deps import export, load_dependencies
+from connective.lock import Lock, read_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HEADERS = ("dispatch.hpp", "nanobind.hpp")
 
 
-def _polybind(*args: str | Path) -> subprocess.CompletedProcess[str]:
+def _connective(*args: str | Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
-    return subprocess.run([sys.executable, "-m", "polybind", *map(str, args)], capture_output=True, text=True, env=env)
+    return subprocess.run([sys.executable, "-m", "connective", *map(str, args)], capture_output=True, text=True, env=env)
 
 
 def test_the_package_carries_the_headers_and_the_cmake_config() -> None:
     for name in HEADERS:
-        assert (REPO_ROOT / "polybind" / "include" / "polybind" / name).is_file()
-    assert (REPO_ROOT / "polybind" / "cmake" / "polybind-config.cmake").is_file()
+        assert (REPO_ROOT / "connective" / "include" / "connective" / name).is_file()
+    assert (REPO_ROOT / "connective" / "cmake" / "connective-config.cmake").is_file()
 
 
 def test_vendor_copies_the_files_and_writes_a_stamp(tmp_path: Path) -> None:
-    out = _polybind("vendor", tmp_path)
+    out = _connective("vendor", tmp_path)
     assert out.returncode == 0, out.stderr
-    copy = tmp_path / "polybind"
-    for name in (*HEADERS, "polybind-config.cmake"):
+    copy = tmp_path / "connective"
+    for name in (*HEADERS, "connective-config.cmake"):
         assert (copy / name).read_bytes() == dict((n, s) for s, n in vendor.FILES)[name].read_bytes()
     stamp = (copy / "VENDORED").read_text(encoding="utf-8")
-    assert stamp.startswith("polybind ")
-    for name in (*HEADERS, "polybind-config.cmake"):
+    assert stamp.startswith("connective ")
+    for name in (*HEADERS, "connective-config.cmake"):
         assert f"  {name}\n" in stamp
 
 
 def test_vendor_creates_the_directory_and_can_be_run_again(tmp_path: Path) -> None:
     target = tmp_path / "third_party" / "deep"
-    assert _polybind("vendor", target).returncode == 0
-    (target / "polybind" / "dispatch.hpp").write_text("edited", encoding="utf-8")
-    assert _polybind("vendor", target).returncode == 0  # overwrites the edit
-    assert (target / "polybind" / "dispatch.hpp").read_text(encoding="utf-8") != "edited"
-    assert _polybind("vendor", "--check", target).returncode == 0
+    assert _connective("vendor", target).returncode == 0
+    (target / "connective" / "dispatch.hpp").write_text("edited", encoding="utf-8")
+    assert _connective("vendor", target).returncode == 0  # overwrites the edit
+    assert (target / "connective" / "dispatch.hpp").read_text(encoding="utf-8") != "edited"
+    assert _connective("vendor", "--check", target).returncode == 0
 
 
 def test_check_accepts_a_fresh_copy(tmp_path: Path) -> None:
     vendor.vendor(tmp_path)
     assert vendor.check(tmp_path) == []
-    out = _polybind("vendor", "--check", tmp_path)
+    out = _connective("vendor", "--check", tmp_path)
     assert out.returncode == 0 and "up to date" in out.stdout
 
 
 def test_check_finds_a_file_that_was_changed(tmp_path: Path) -> None:
     vendor.vendor(tmp_path)
-    path = tmp_path / "polybind" / "nanobind.hpp"
+    path = tmp_path / "connective" / "nanobind.hpp"
     path.write_text(path.read_text(encoding="utf-8") + "// local edit\n", encoding="utf-8")
     assert vendor.check(tmp_path) == ["nanobind.hpp: changed since it was copied (the stamp has another hash)"]
-    out = _polybind("vendor", "--check", tmp_path)
+    out = _connective("vendor", "--check", tmp_path)
     assert out.returncode == 1 and "nanobind.hpp: changed since it was copied" in out.stdout
 
 
 def test_check_finds_a_missing_file(tmp_path: Path) -> None:
     vendor.vendor(tmp_path)
-    (tmp_path / "polybind" / "polybind-config.cmake").unlink()
-    assert vendor.check(tmp_path) == ["polybind-config.cmake: missing"]
+    (tmp_path / "connective" / "connective-config.cmake").unlink()
+    assert vendor.check(tmp_path) == ["connective-config.cmake: missing"]
 
 
-def test_check_finds_a_copy_of_another_polybind(tmp_path: Path) -> None:
-    # a copy that is whole and untouched, but of a polybind whose header was different: its stamp matches its files
+def test_check_finds_a_copy_of_another_connective(tmp_path: Path) -> None:
+    # a copy that is whole and untouched, but of a connective whose header was different: its stamp matches its files
     vendor.vendor(tmp_path)
-    copy = tmp_path / "polybind"
+    copy = tmp_path / "connective"
     old = b"// an older dispatch.hpp\n"
     (copy / "dispatch.hpp").write_bytes(old)
     hashes = {name: vendor._sha256(copy / name) for _s, name in vendor.FILES}
     (copy / "VENDORED").write_text(vendor._stamp_text("0.4.0", hashes), encoding="utf-8")
     problems = vendor.check(tmp_path)
     assert len(problems) == 1
-    assert problems[0].startswith("dispatch.hpp: from polybind 0.4.0, the installed one differs")
+    assert problems[0].startswith("dispatch.hpp: from connective 0.4.0, the installed one differs")
 
 
 def test_check_of_a_directory_that_is_not_a_copy_is_an_error(tmp_path: Path) -> None:
-    out = _polybind("vendor", "--check", tmp_path)
+    out = _connective("vendor", "--check", tmp_path)
     assert out.returncode == 2
     assert "no VENDORED stamp" in out.stderr
 
 
 def test_a_damaged_stamp_is_an_error(tmp_path: Path) -> None:
     vendor.vendor(tmp_path)
-    (tmp_path / "polybind" / "VENDORED").write_text("not a stamp", encoding="utf-8")
-    out = _polybind("vendor", "--check", tmp_path)
-    assert out.returncode == 2 and "not a polybind VENDORED stamp" in out.stderr
+    (tmp_path / "connective" / "VENDORED").write_text("not a stamp", encoding="utf-8")
+    out = _connective("vendor", "--check", tmp_path)
+    assert out.returncode == 2 and "not a connective VENDORED stamp" in out.stderr
 
 
 def test_the_command_is_listed_and_documented() -> None:
-    assert "vendor" in _polybind("-h").stdout
-    out = _polybind("vendor", "-h")
-    assert out.returncode == 0 and "--check" in out.stdout and "polybind::polybind" in out.stdout
+    assert "vendor" in _connective("-h").stdout
+    out = _connective("vendor", "-h")
+    assert out.returncode == 0 and "--check" in out.stdout and "connective::connective" in out.stdout
 
 
 @pytest.mark.parametrize("missing", ["dispatch.hpp", "nanobind.hpp"])
 def test_vendor_names_a_header_that_is_missing_from_the_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
     files = tuple((tmp_path / "nowhere" / n if n == missing else s, n) for s, n in vendor.FILES)
     monkeypatch.setattr(vendor, "FILES", files)
-    with pytest.raises(vendor.PolybindError, match="missing from the installed polybind"):
+    with pytest.raises(vendor.ConnectiveError, match="missing from the installed connective"):
         vendor.vendor(tmp_path / "out")
 
 
@@ -121,37 +121,37 @@ DEPS_TOML = '[deps.fakelib]\nversion-spec = ">=1,<3"\nfetch.url = "file:///nowhe
 
 def _project(path: Path, toml: str = DEPS_TOML) -> Path:
     path.mkdir()
-    (path / "polybind.toml").write_text(toml, encoding="utf-8")
+    (path / "connective.toml").write_text(toml, encoding="utf-8")
     return path
 
 
 def test_vendor_deps_copies_the_resolver_and_writes_the_settings_as_json(tmp_path: Path) -> None:
     root = _project(tmp_path / "proj")
-    out = _polybind("vendor", "--deps", "--root", root, tmp_path / "out")
+    out = _connective("vendor", "--deps", "--root", root, tmp_path / "out")
     assert out.returncode == 0, out.stderr
-    copy = tmp_path / "out" / "polybind"
-    assert (copy / "PolybindDeps.cmake").read_bytes() == vendor.RESOLVER[0].read_bytes()
-    assert read_lock(root / "polybind.lock").settings["fakelib"]["fetch"]["url"] == "file:///nowhere"
+    copy = tmp_path / "out" / "connective"
+    assert (copy / "ConnectiveDeps.cmake").read_bytes() == vendor.RESOLVER[0].read_bytes()
+    assert read_lock(root / "connective.lock").settings["fakelib"]["fetch"]["url"] == "file:///nowhere"
     assert not (copy / "deps.json").exists()
     stamp = (copy / "VENDORED").read_text(encoding="utf-8")
-    assert "  PolybindDeps.cmake\n" in stamp
+    assert "  ConnectiveDeps.cmake\n" in stamp
 
 
 def test_vendor_without_deps_does_not_copy_the_resolver(tmp_path: Path) -> None:
-    assert _polybind("vendor", tmp_path).returncode == 0
-    assert not (tmp_path / "polybind" / "PolybindDeps.cmake").exists()
-    assert not (tmp_path / "polybind" / "deps.json").exists()
+    assert _connective("vendor", tmp_path).returncode == 0
+    assert not (tmp_path / "connective" / "ConnectiveDeps.cmake").exists()
+    assert not (tmp_path / "connective" / "deps.json").exists()
 
 
 def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
     root = _project(tmp_path / "proj")
     vendor.vendor(tmp_path / "out", root)
     assert vendor.check(tmp_path / "out", root) == []
-    (root / "polybind.toml").write_text(DEPS_TOML.replace(">=1,<3", ">=2,<3"), encoding="utf-8")
+    (root / "connective.toml").write_text(DEPS_TOML.replace(">=1,<3", ">=2,<3"), encoding="utf-8")
     problems = vendor.check(tmp_path / "out", root)
-    assert len(problems) == 1 and problems[0].startswith("polybind.lock:")
-    out = _polybind("vendor", "--check", "--deps", "--root", root, tmp_path / "out")
-    assert out.returncode == 1 and "polybind.lock" in out.stdout
+    assert len(problems) == 1 and problems[0].startswith("connective.lock:")
+    out = _connective("vendor", "--check", "--deps", "--root", root, tmp_path / "out")
+    assert out.returncode == 1 and "connective.lock" in out.stdout
 
 
 @pytest.mark.parametrize("toml", [
@@ -159,7 +159,7 @@ def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
     '[deps."fake.lib"]\nfetch.url = "file:///nowhere"\n',
     DEPS_TOML + 'fetch.build-options = { "CMAKE_X:BOOL" = "ON" }\n',
 ])
-def test_cmake_reads_the_lock_without_polybind(tmp_path: Path, toml: str) -> None:
+def test_cmake_reads_the_lock_without_connective(tmp_path: Path, toml: str) -> None:
     cmake = shutil.which("cmake")
     if cmake is None:
         pytest.skip("no cmake")
@@ -168,7 +168,7 @@ def test_cmake_reads_the_lock_without_polybind(tmp_path: Path, toml: str) -> Non
     script = tmp_path / "t.cmake"
     script.write_text(
         f'include("{vendor.RESOLVER[0].as_posix()}")\n'
-        f'_polybind_deps_lock_json("{(root / "polybind.lock").as_posix()}" json)\n'
+        f'_connective_deps_lock_json("{(root / "connective.lock").as_posix()}" json)\n'
         'message("${json}")\n',
         encoding="utf-8",
     )

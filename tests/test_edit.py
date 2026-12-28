@@ -1,20 +1,20 @@
-"""``polybind deps add`` and ``deps remove`` (spec 17)."""
+"""``connective deps add`` and ``deps remove`` (spec 17)."""
 
 from __future__ import annotations
 
 import pytest
 
-from polybind.cli import main
-from polybind.config import load_config
+from connective.cli import main
+from connective.config import load_config
 
 BASE = """[project]
 name = "demo"   # keep
 
-[tool.polybind]
+[tool.connective]
 schema = 1
 
 # about the first one
-[tool.polybind.deps.first]
+[tool.connective.deps.first]
 targets = [
     "first::first",
 ]
@@ -74,9 +74,9 @@ def test_dry_run_writes_nothing(project):
     assert text(project) == BASE
 
 
-def test_groups_and_polybind_toml(tmp_path):
-    (tmp_path / "polybind.toml").write_text("schema = 1\n")
+def test_groups_and_connective_toml(tmp_path):
+    (tmp_path / "connective.toml").write_text("schema = 1\n")
     assert run(tmp_path, "add", "x", "--target", "x::x", "--group", "gpu") == 0
     assert "x" in load_config(tmp_path).data["optional-deps"]["gpu"]
     assert run(tmp_path, "remove", "x", "--group", "gpu") == 0
-    assert (tmp_path / "polybind.toml").read_text() == "schema = 1\n"
+    assert (tmp_path / "connective.toml").read_text() == "schema = 1\n"

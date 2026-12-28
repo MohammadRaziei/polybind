@@ -1,20 +1,20 @@
 """
-polybind.deps
+connective.deps
 ~~~~~~~~~~~~~
 Native dependencies of a hybrid C++/Python project: ``[deps.<name>]`` and
-``[optional-deps.<group>.<name>]`` of the settings, checked against ``polybind.lock``.
+``[optional-deps.<group>.<name>]`` of the settings, checked against ``connective.lock``.
 
 Usage::
 
-    polybind deps validate                    check settings, dependencies and the lock
-    polybind deps list [--json]               every dependency with all defaults filled in
-    polybind deps requirements --kind build   PEP 508 requirements, one per line
+    connective deps validate                    check settings, dependencies and the lock
+    connective deps list [--json]               every dependency with all defaults filled in
+    connective deps requirements --kind build   PEP 508 requirements, one per line
                                --kind runtime
                                --kind extra:<group>
-    polybind deps install [--all] [--kind K] [-- INSTALLER-ARGS]
+    connective deps install [--all] [--kind K] [-- INSTALLER-ARGS]
                                               install requirements (pyproject.toml + [deps]) into an environment
-    polybind deps export                      JSON for the CMake resolver (dependencies + the lock)
-    polybind deps record --build-dir DIR      write polybind.lock from what a build resolved
+    connective deps export                      JSON for the CMake resolver (dependencies + the lock)
+    connective deps record --build-dir DIR      write connective.lock from what a build resolved
 
 The rules are in spec.md, sections 5 to 7 and 9.
 """
@@ -31,8 +31,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from polybind.config import Config, ConfigError, load_config, unknown_key
-from polybind.lock import (
+from connective.config import Config, ConfigError, load_config, unknown_key
+from connective.lock import (
     DEFAULT_TAG_FORMAT,
     LOCK_FILE,
     Lock,
@@ -45,7 +45,7 @@ from polybind.lock import (
 
 PROVIDERS = ("python", "uv", "pip", "fetch", "system")
 CMAKE_DIR = Path(__file__).resolve().parent / "cmake"
-BUILD_SUBDIR = "polybind-deps"  # <build dir>/polybind-deps/<name>.{provider,version,tag,commit}.txt, pin.txt
+BUILD_SUBDIR = "connective-deps"  # <build dir>/connective-deps/<name>.{provider,version,tag,commit}.txt, pin.txt
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _SPEC_ITEM = re.compile(r"^(~=|==|!=|<=|>=|<|>)\s*[0-9]+(\.[0-9]+)*$")
@@ -184,7 +184,7 @@ def _command(t: _Table, key: str, module: str, default: list[str], *, empty: boo
     else:
         raise t.error(key, "must be a command (a string or a list of non-empty strings)" + (' or "" for the package metadata' if empty else ""))
     if words[0].lower().removesuffix(".exe") in _INTERPRETER_WORDS:
-        raise t.error(key, f"starts with '{words[0]}': write <PYTHON>, the interpreter polybind found, as the first word")
+        raise t.error(key, f"starts with '{words[0]}': write <PYTHON>, the interpreter connective found, as the first word")
     return [word.replace("<MODULE>", module) for word in words]
 
 
@@ -235,7 +235,7 @@ def parse_dependency(
     if "bundle" in data:
         raise ConfigError(
             f"{origin}: {where}.bundle was removed: shipping a dependency inside the wheel is written in CMake, "
-            "`polybind_install_dep(<name> RUNTIME DESTINATION <dir> ...)` (spec 8)"
+            "`connective_install_dep(<name> RUNTIME DESTINATION <dir> ...)` (spec 8)"
         )
     t = _Table(data, where, origin, DEP_KEYS)
 
@@ -350,7 +350,7 @@ def check_lock(deps: Dependencies, lock: Lock) -> tuple[list[str], list[str]]:
                     f"(format {dep.tag_format}); a commit id works with fetch only"
                 )
     if stale_settings(deps, lock):
-        warnings.append(f"{LOCK_FILE}: the recorded settings differ from the declared ones (run `polybind deps record`)")
+        warnings.append(f"{LOCK_FILE}: the recorded settings differ from the declared ones (run `connective deps record`)")
     return warnings, errors
 
 
@@ -413,7 +413,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_requirements(args: argparse.Namespace) -> int:
     _, deps = _load(args.root)
     if args.with_pyproject:
-        from polybind.install import gather, read_project
+        from connective.install import gather, read_project
 
         lines = gather(read_project(args.root), deps, [args.kind])
     else:
@@ -424,7 +424,7 @@ def cmd_requirements(args: argparse.Namespace) -> int:
 
 
 def cmd_install(args: argparse.Namespace) -> int:
-    from polybind.install import DEFAULT_KINDS, install, read_project
+    from connective.install import DEFAULT_KINDS, install, read_project
 
     _, deps = _load(args.root)
     kinds = ["all"] if args.all else list(args.kind or DEFAULT_KINDS)
@@ -471,14 +471,14 @@ def _read_text(path: Path) -> str:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    """Write polybind.lock from what the build resolved (<build dir>/polybind-deps/*.txt)."""
+    """Write connective.lock from what the build resolved (<build dir>/connective-deps/*.txt)."""
     _, deps = _load(args.root)
     build = args.build_dir / BUILD_SUBDIR
     pin = build / "pin.txt"
     if pin.is_file() and _read_text(pin).upper() in ("ON", "TRUE", "1"):
         raise ConfigError(
-            "POLYBIND_DEPS_PIN is ON, so the build used the recorded versions and the lock is not updated. "
-            "Configure with -DPOLYBIND_DEPS_PIN=OFF, build, test, and record again."
+            "CONNECTIVE_DEPS_PIN is ON, so the build used the recorded versions and the lock is not updated. "
+            "Configure with -DCONNECTIVE_DEPS_PIN=OFF, build, test, and record again."
         )
     check_owner(args.root)
     lock_path = args.root / LOCK_FILE
@@ -502,7 +502,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         commit = _read_text(commit_file) if provider == "fetch" and commit_file.is_file() else ""
         entries[name] = LockEntry(_read_text(tag_file), provider, commit or None)
         print(f"{name}: recorded {entries[name].tag} ({provider})")
-    write_lock(lock_path, Lock(entries, declared_settings(deps), lock.polybind_version, lock.vendor_files, lock.owner))
+    write_lock(lock_path, Lock(entries, declared_settings(deps), lock.connective_version, lock.vendor_files, lock.owner))
     return 0
 
 
@@ -514,7 +514,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind deps`` and its commands."""
+    """Register ``connective deps`` and its commands."""
     parser = subs.add_parser(
         "deps",
         help="native dependencies: validate, list, requirements, install, export, record",
@@ -530,10 +530,10 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         p.set_defaults(func=_run, handler=handler)
         return p
 
-    from polybind import edit  # noqa: PLC0415 (edit needs this module)
+    from connective import edit  # noqa: PLC0415 (edit needs this module)
 
     edit.add_commands(add)
-    from polybind import update  # noqa: PLC0415 (update needs this module)
+    from connective import update  # noqa: PLC0415 (update needs this module)
 
     update.add_commands(add)
     add("validate", "check settings, dependencies and the lock", cmd_validate)
@@ -553,5 +553,5 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p.add_argument("--dry-run", action="store_true", help="show what would be installed and the command; install nothing")
     p.add_argument("installer_args", nargs="*", metavar="INSTALLER-ARGS", help="after --: passed to uv pip / pip install")
     add("export", "JSON for the CMake resolver", cmd_export)
-    p = add("record", "write polybind.lock from what a build resolved", cmd_record)
+    p = add("record", "write connective.lock from what a build resolved", cmd_record)
     p.add_argument("--build-dir", type=Path, required=True, help="the CMake build directory that resolved the dependencies")

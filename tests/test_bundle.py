@@ -1,6 +1,6 @@
-"""tests/test_bundle.py: shipping a dependency inside the wheel: polybind_package() and polybind_install_dep() of cmake/PolybindDeps.cmake.
+"""tests/test_bundle.py: shipping a dependency inside the wheel: connective_package() and connective_install_dep() of cmake/ConnectiveDeps.cmake.
 
-Real CMake installs into a prefix; the module that polybind writes into the wheel is run with a fake Windows.
+Real CMake installs into a prefix; the module that connective writes into the wheel is run with a fake Windows.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from types import ModuleType
 import pytest
 from test_resolver import CMAKE, GIT, Project, fetch_toml, make_repo, make_wheel, run_cmake
 
-from polybind.cli import main as cli_main
+from connective.cli import main as cli_main
 
 pytestmark = [
     pytest.mark.skipif(CMAKE is None or GIT is None, reason="needs cmake and git"),
@@ -54,19 +54,19 @@ def fake_package(root: Path) -> Path:
 
 def build_and_install(project: Project, package: Path, body: str) -> Path:
     project.write(SETTINGS, body)
-    project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
+    project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
     prefix = project.root / "prefix"
     run_cmake("--install", str(project.build), "--prefix", str(prefix))
     return prefix
 
 
 def load_runtime(path: Path, monkeypatch: pytest.MonkeyPatch, *, windows: bool = False) -> tuple[ModuleType, list[str]]:
-    """Import the module polybind wrote; with `windows`, as if it ran there (os.add_dll_directory records its argument)."""
+    """Import the module connective wrote; with `windows`, as if it ran there (os.add_dll_directory records its argument)."""
     added: list[str] = []
     if windows:
         monkeypatch.setattr(sys, "platform", "win32")
         monkeypatch.setattr(os, "add_dll_directory", lambda directory: added.append(directory) or object(), raising=False)
-    spec = importlib.util.spec_from_file_location("polybind_runtime_under_test", path)
+    spec = importlib.util.spec_from_file_location("connective_runtime_under_test", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -75,9 +75,9 @@ def load_runtime(path: Path, monkeypatch: pytest.MonkeyPatch, *, windows: bool =
 
 def test_bundle_installs_library_and_license_below_the_package(project: Project, tmp_path: Path) -> None:
     prefix = build_and_install(
-        project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+        project, fake_package(tmp_path), "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib)"
     )
-    runtime = prefix / "mypkg" / "polybind_runtime"
+    runtime = prefix / "mypkg" / "connective_runtime"
     assert (runtime / "fakelib" / "lib" / LIBRARY).read_bytes() == b"not really a library"
     assert (runtime / "fakelib" / "licenses" / "LICENSE.txt").read_text() == "MIT, fakelib\n"
     assert not (runtime / "fakelib" / "include").exists()  # HEADERS was not asked for: no keyword means RUNTIME and LICENSE
@@ -86,19 +86,19 @@ def test_bundle_installs_library_and_license_below_the_package(project: Project,
 
 def test_keywords_choose_what_is_installed_and_destinations_are_the_projects(project: Project, tmp_path: Path) -> None:
     body = (
-        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\n"
-        "polybind_install_dep(fakelib HEADERS DESTINATION mypkg/sdk/include RUNTIME DESTINATION mypkg/sdk/lib)"
+        "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\n"
+        "connective_install_dep(fakelib HEADERS DESTINATION mypkg/sdk/include RUNTIME DESTINATION mypkg/sdk/lib)"
     )
     prefix = build_and_install(project, fake_package(tmp_path), body)
     assert (prefix / "mypkg" / "sdk" / "include" / "fakelib.h").is_file()
     assert (prefix / "mypkg" / "sdk" / "lib" / LIBRARY).is_file()
-    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib").exists()  # LICENSE was not asked for
+    assert not (prefix / "mypkg" / "connective_runtime" / "fakelib").exists()  # LICENSE was not asked for
 
 
 def test_nothing_is_installed_unless_the_project_asks(project: Project, tmp_path: Path) -> None:
-    prefix = build_and_install(project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)")
-    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib").exists()
-    module, _ = load_runtime(prefix / "mypkg" / "polybind_runtime" / "__init__.py", pytest.MonkeyPatch())
+    prefix = build_and_install(project, fake_package(tmp_path), "connective_package(mypkg)\nconnective_resolve_dep(fakelib)")
+    assert not (prefix / "mypkg" / "connective_runtime" / "fakelib").exists()
+    module, _ = load_runtime(prefix / "mypkg" / "connective_runtime" / "__init__.py", pytest.MonkeyPatch())
     assert module.DEPS == {"fakelib": "2.2.0"}
     assert module.DLL_DIRS == ()
 
@@ -106,9 +106,9 @@ def test_nothing_is_installed_unless_the_project_asks(project: Project, tmp_path
 def test_the_module_registers_the_dll_directory_on_windows_only(
     project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    body = "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib)"
     prefix = build_and_install(project, fake_package(tmp_path), body)
-    init = prefix / "mypkg" / "polybind_runtime" / "__init__.py"
+    init = prefix / "mypkg" / "connective_runtime" / "__init__.py"
 
     module, added = load_runtime(init, monkeypatch)
     assert added == [] and module.DLL_DIRS == ("fakelib/lib",)
@@ -121,9 +121,9 @@ def test_the_module_registers_the_dll_directory_on_windows_only(
 def test_a_directory_that_is_not_there_is_not_registered(
     project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    body = "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib)"
     prefix = build_and_install(project, fake_package(tmp_path), body)
-    init = prefix / "mypkg" / "polybind_runtime" / "__init__.py"
+    init = prefix / "mypkg" / "connective_runtime" / "__init__.py"
     (init.parent / "fakelib" / "lib" / LIBRARY).unlink()
     (init.parent / "fakelib" / "lib").rmdir()
     _, added = load_runtime(init, monkeypatch, windows=True)
@@ -136,49 +136,49 @@ def test_module_target_gets_an_rpath_to_the_bundled_library(project: Project, tm
     (project.src / "mod.c").write_text("int mod(void) { return 0; }\n")
     (project.src / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES C)\n"
-        f'include("{Path(__file__).resolve().parent.parent.as_posix()}/polybind/cmake/PolybindDeps.cmake")\n'
-        "polybind_deps_load()\n"
+        f'include("{Path(__file__).resolve().parent.parent.as_posix()}/connective/cmake/ConnectiveDeps.cmake")\n'
+        "connective_deps_load()\n"
         "add_library(mod MODULE mod.c)\n"
-        "polybind_package(mypkg TARGET mod)\n"
-        "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib RUNTIME DESTINATION mypkg/sdk/lib)\n"
+        "connective_package(mypkg TARGET mod)\n"
+        "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib RUNTIME DESTINATION mypkg/sdk/lib)\n"
         'function(show_rpath)\n'
         '    get_target_property(rpath mod INSTALL_RPATH)\n'
         '    message(STATUS "RPATH=${rpath}")\n'
         'endfunction()\n'
         'cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL show_rpath)\n'
     )
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-Dfakelib_DIR={package}")
     origin = "@loader_path" if sys.platform == "darwin" else "$ORIGIN"
     assert f"RPATH={origin}/sdk/lib" in out.stdout
 
 
-def test_install_dep_needs_a_destination_without_polybind_package(project: Project, tmp_path: Path) -> None:
-    project.write(SETTINGS, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)")
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}", check=False)
+def test_install_dep_needs_a_destination_without_connective_package(project: Project, tmp_path: Path) -> None:
+    project.write(SETTINGS, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib)")
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}", check=False)
     assert out.returncode != 0
-    assert "give `RUNTIME DESTINATION <dir>` or call polybind_package() first" in out.stdout
+    assert "give `RUNTIME DESTINATION <dir>` or call connective_package() first" in out.stdout
 
 
 def test_bundling_a_runtime_dependency_warns(project: Project, tmp_path: Path) -> None:
     make_wheel(project.wheels, "fakelib", "2.2.0")
     project.write('[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
-                  "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib RUNTIME)")
+                  "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib RUNTIME)")
     out = project.configure(check=False)
     assert "bundled and runtime = true" in out.stdout or "none of its targets" in out.stdout
 
 
 def test_bundle_key_of_the_settings_is_an_error(project: Project, tmp_path: Path) -> None:
-    project.write(SETTINGS + "bundle = true\n", "polybind_resolve_dep(fakelib)")
+    project.write(SETTINGS + "bundle = true\n", "connective_resolve_dep(fakelib)")
     out = project.configure(check=False)
     assert out.returncode != 0 and "bundle was removed" in out.stdout
 
 
 def test_report_says_what_was_resolved_and_what_was_installed(project: Project, tmp_path: Path) -> None:
-    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib HEADERS RUNTIME LICENSE)"
+    body = "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib HEADERS RUNTIME LICENSE)"
     prefix = build_and_install(project, fake_package(tmp_path), body)
-    report = json.loads((prefix / "mypkg" / "polybind_runtime" / "bundle.json").read_text())
+    report = json.loads((prefix / "mypkg" / "connective_runtime" / "bundle.json").read_text())
     assert report["schema"] == 1 and report["package"] == "mypkg"
-    assert report["polybind"]  # the version of the polybind that configured the build
+    assert report["connective"]  # the version of the connective that configured the build
     assert report["dependencies"] == {
         "fakelib": {
             "version": "2.2.0",
@@ -186,33 +186,33 @@ def test_report_says_what_was_resolved_and_what_was_installed(project: Project, 
             "runtime": False,
             "installed": {
                 "runtime": {
-                    "destination": "mypkg/polybind_runtime/fakelib/lib",
+                    "destination": "mypkg/connective_runtime/fakelib/lib",
                     "targets": ["fakelib::fakelib"],
                     "files": [LIBRARY],
                 },
-                "headers": {"destination": "mypkg/polybind_runtime/fakelib/include"},
-                "license": {"destination": "mypkg/polybind_runtime/fakelib/licenses", "files": ["LICENSE.txt"]},
+                "headers": {"destination": "mypkg/connective_runtime/fakelib/include"},
+                "license": {"destination": "mypkg/connective_runtime/fakelib/licenses", "files": ["LICENSE.txt"]},
             },
         }
     }
 
 
 def test_report_lists_a_dependency_that_is_not_bundled(project: Project, tmp_path: Path) -> None:
-    prefix = build_and_install(project, fake_package(tmp_path), "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)")
-    report = json.loads((prefix / "mypkg" / "polybind_runtime" / "bundle.json").read_text())
+    prefix = build_and_install(project, fake_package(tmp_path), "connective_package(mypkg)\nconnective_resolve_dep(fakelib)")
+    report = json.loads((prefix / "mypkg" / "connective_runtime" / "bundle.json").read_text())
     assert report["dependencies"]["fakelib"]["installed"] == {}
 
 
-def test_polybind_bundle_reads_the_installed_package_and_a_wheel(
+def test_connective_bundle_reads_the_installed_package_and_a_wheel(
     project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    body = "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib)"
+    body = "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\nconnective_install_dep(fakelib)"
     prefix = build_and_install(project, fake_package(tmp_path), body)
 
     assert cli_main(["bundle", str(prefix)]) == 0
     text = capsys.readouterr().out
     assert "fakelib 2.2.0 (system)" in text
-    assert f"[{LIBRARY}]" in text and "mypkg/polybind_runtime/fakelib/lib" in text and "[LICENSE.txt]" in text
+    assert f"[{LIBRARY}]" in text and "mypkg/connective_runtime/fakelib/lib" in text and "[LICENSE.txt]" in text
 
     wheel = tmp_path / "mypkg-1.0-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
@@ -220,7 +220,7 @@ def test_polybind_bundle_reads_the_installed_package_and_a_wheel(
             archive.write(path, path.relative_to(prefix).as_posix())
     assert cli_main(["bundle", str(wheel), "--json"]) == 0
     (entry,) = json.loads(capsys.readouterr().out)
-    assert entry["location"] == "mypkg-1.0-py3-none-any.whl:mypkg/polybind_runtime/bundle.json"
+    assert entry["location"] == "mypkg-1.0-py3-none-any.whl:mypkg/connective_runtime/bundle.json"
     assert entry["dependencies"]["fakelib"]["installed"]["license"]["files"] == ["LICENSE.txt"]
 
 
@@ -228,11 +228,11 @@ def install_runtime_dependency_module(project: Project, *, library: str | None =
     make_wheel(project.wheels, "fakelib", "2.2.0", library=library)
     project.write(
         '[deps.fakelib]\nversion-spec = ">=2,<3"\nruntime = true\npython = {}\n',
-        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)",
+        "connective_package(mypkg)\nconnective_resolve_dep(fakelib)",
     )
     project.configure()
     run_cmake("--install", str(project.build), "--prefix", str(project.root / "prefix"))
-    return project.root / "prefix" / "mypkg" / "polybind_runtime" / "__init__.py"
+    return project.root / "prefix" / "mypkg" / "connective_runtime" / "__init__.py"
 
 
 def installed_fakelib(site: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -320,7 +320,7 @@ def make_sdk_wheel(dest: Path, *, library: bytes | None = None, vendored: dict[s
             "endif()\n"
         ),
         "fakelib-2.2.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: fakelib\nVersion: 2.2.0\n",
-        "fakelib-2.2.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: polybind-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        "fakelib-2.2.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: connective-tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
     }
     for name, text in (vendored or {}).items():  # what auditwheel puts beside the package: <package>.libs/
         files[f"fakelib.libs/{name}"] = text
@@ -341,7 +341,7 @@ def make_sdk_wheel(dest: Path, *, library: bytes | None = None, vendored: dict[s
 def sdk_project(project: Project, body: str, **wheel: object) -> Path:
     make_sdk_wheel(project.wheels, **wheel)
     project.write(SETTINGS + NO_CLI_CMAKE_DIR, body)
-    project.configure("-DPOLYBIND_DEPS_PROVIDER=python")
+    project.configure("-DCONNECTIVE_DEPS_PROVIDER=python")
     prefix = project.root / "prefix"
     run_cmake("--install", str(project.build), "--prefix", str(prefix))
     return prefix
@@ -367,7 +367,7 @@ def consume(tmp_path: Path, prefix: Path, find: str = "find_package(fakelib 2.2 
 
 
 def test_sdk_installs_library_headers_and_a_cmake_package_in_the_usual_layout(project: Project) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
     assert (prefix / "lib" / LIBRARY).read_bytes() == b"not really a library\n"
     assert (prefix / "include" / "fakelib.h").is_file()
     assert (prefix / "lib" / "cmake" / "fakelib" / "fakelibConfig.cmake").is_file()
@@ -376,7 +376,7 @@ def test_sdk_installs_library_headers_and_a_cmake_package_in_the_usual_layout(pr
 
 
 def test_the_installed_cmake_package_points_into_the_prefix_and_keeps_the_interface(project: Project, tmp_path: Path) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
     out = consume(tmp_path, prefix)
     assert f"IMPORTED_LOCATION={(prefix / 'lib' / LIBRARY).as_posix()}" in out
     assert f"INTERFACE_INCLUDE_DIRECTORIES={(prefix / 'include').as_posix()}" in out
@@ -385,13 +385,13 @@ def test_the_installed_cmake_package_points_into_the_prefix_and_keeps_the_interf
 
 
 def test_the_installed_cmake_package_has_the_version_of_the_dependency(project: Project, tmp_path: Path) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
     assert "FOUND=1" in consume(tmp_path, prefix, "find_package(fakelib 2.2.0 EXACT)")
     assert "FOUND=0" in consume(tmp_path, prefix, "find_package(fakelib 3 QUIET)")
 
 
 def test_the_installation_can_be_moved(project: Project, tmp_path: Path) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
     moved = tmp_path / "somewhere" / "else"
     moved.parent.mkdir()
     shutil.move(str(prefix), str(moved))
@@ -400,7 +400,7 @@ def test_the_installation_can_be_moved(project: Project, tmp_path: Path) -> None
 
 
 def test_sdk_destination_is_below_the_project_prefix(project: Project, tmp_path: Path) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK DESTINATION deps/fakelib)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK DESTINATION deps/fakelib)")
     assert (prefix / "deps" / "fakelib" / "lib" / LIBRARY).is_file()
     assert not (prefix / "lib" / LIBRARY).exists()
     out = consume(tmp_path, prefix / "deps" / "fakelib")
@@ -410,16 +410,16 @@ def test_sdk_destination_is_below_the_project_prefix(project: Project, tmp_path:
 def test_sdk_can_be_asked_for_together_with_the_other_kinds(project: Project) -> None:
     prefix = sdk_project(
         project,
-        "polybind_package(mypkg)\npolybind_resolve_dep(fakelib)\n"
-        "polybind_install_dep(fakelib SDK DESTINATION sdk LICENSE DESTINATION licenses)",
+        "connective_package(mypkg)\nconnective_resolve_dep(fakelib)\n"
+        "connective_install_dep(fakelib SDK DESTINATION sdk LICENSE DESTINATION licenses)",
     )
     assert (prefix / "sdk" / "lib" / LIBRARY).is_file()
-    assert not (prefix / "mypkg" / "polybind_runtime" / "fakelib" / "lib").exists()  # RUNTIME was not asked for: SDK is not the default pair
+    assert not (prefix / "mypkg" / "connective_runtime" / "fakelib" / "lib").exists()  # RUNTIME was not asked for: SDK is not the default pair
 
 
 def test_sdk_installs_nothing_for_a_system_dependency(project: Project, tmp_path: Path) -> None:
-    project.write(SETTINGS, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}")
+    project.write(SETTINGS, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=system", f"-Dfakelib_DIR={fake_package(tmp_path)}")
     prefix = project.root / "prefix"
     run_cmake("--install", str(project.build), "--prefix", str(prefix))
     assert "stays where it is installed: SDK installs nothing" in out.stdout
@@ -428,8 +428,8 @@ def test_sdk_installs_nothing_for_a_system_dependency(project: Project, tmp_path
 
 def test_sdk_installs_nothing_for_a_dependency_built_in_this_tree(project: Project, tmp_path: Path) -> None:
     repo = make_repo(tmp_path / "fetchlib-src", "fetchlib", ["v1.0.0"])
-    project.write(fetch_toml(repo), "polybind_resolve_dep(fetchlib)\npolybind_install_dep(fetchlib SDK)")
-    out = project.configure("-DPOLYBIND_DEPS_PROVIDER=fetch", "-DPOLYBIND_DEPS_PIN=OFF")
+    project.write(fetch_toml(repo), "connective_resolve_dep(fetchlib)\nconnective_install_dep(fetchlib SDK)")
+    out = project.configure("-DCONNECTIVE_DEPS_PROVIDER=fetch", "-DCONNECTIVE_DEPS_PIN=OFF")
     assert "its own install() rules install it: SDK installs nothing" in out.stdout
 
 
@@ -441,7 +441,7 @@ LINUX = pytest.mark.skipif(sys.platform != "linux", reason="auditwheel is Linux 
 
 @LINUX
 def test_sdk_installs_the_libraries_that_the_wheel_vendored_beside_the_library(project: Project) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)", vendored=VENDORED)
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)", vendored=VENDORED)
     for name, text in VENDORED.items():
         assert (prefix / "lib" / name).read_text() == text
     assert not (prefix / "fakelib.libs").exists()
@@ -449,7 +449,7 @@ def test_sdk_installs_the_libraries_that_the_wheel_vendored_beside_the_library(p
 
 @LINUX
 def test_sdk_has_nothing_to_add_for_a_wheel_without_vendored_libraries(project: Project) -> None:
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)")
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)")
     assert sorted(p.name for p in (prefix / "lib").iterdir()) == ["cmake", LIBRARY]
 
 
@@ -461,6 +461,6 @@ def test_sdk_sets_the_rpath_of_the_copy_to_origin(project: Project, tmp_path: Pa
     source.write_text("int fakelib_answer(void) { return 42; }\n")
     library = tmp_path / LIBRARY
     subprocess.run(["cc", "-shared", "-fPIC", "-Wl,--disable-new-dtags", "-Wl,-rpath,$ORIGIN/../../../fakelib.libs", "-o", str(library), str(source)], check=True)
-    prefix = sdk_project(project, "polybind_resolve_dep(fakelib)\npolybind_install_dep(fakelib SDK)", library=library.read_bytes(), vendored=VENDORED)
+    prefix = sdk_project(project, "connective_resolve_dep(fakelib)\nconnective_install_dep(fakelib SDK)", library=library.read_bytes(), vendored=VENDORED)
     dynamic = subprocess.run(["readelf", "-d", str(prefix / "lib" / LIBRARY)], capture_output=True, text=True, check=True).stdout
     assert "[$ORIGIN]" in dynamic and "fakelib.libs" not in dynamic

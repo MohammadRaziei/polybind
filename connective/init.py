@@ -1,7 +1,7 @@
 """
-polybind.init
+connective.init
 ~~~~~~~~~~~~~
-``polybind init``: adopt polybind in a project that already has a ``pyproject.toml`` (and usually CMake).
+``connective init``: adopt connective in a project that already has a ``pyproject.toml`` (and usually CMake).
 
 A project that has ``vendor.path`` is initialised already: ``--add-missing`` adds what is not there.
 Only text is added; what is written by hand is never changed. Where a setting already exists, the suggestion is put
@@ -18,23 +18,23 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from polybind import sync, vendor
-from polybind.config import CONFIG_FILE, PYPROJECT_FILE, load_config, read_toml
-from polybind.errors import PolybindError
-from polybind.version import HeaderSource, _header_candidates, detect_source
+from connective import sync, vendor
+from connective.config import CONFIG_FILE, PYPROJECT_FILE, load_config, read_toml
+from connective.errors import ConnectiveError
+from connective.version import HeaderSource, _header_candidates, detect_source
 
-_MARK = "# polybind init:"
+_MARK = "# connective init:"
 _KEY = r"""(?:[A-Za-z0-9_-]+|"[^"\n]*"|'[^'\n]*')"""
 _HEADER = re.compile(rf"^\s*\[\[?\s*({_KEY}(?:\s*\.\s*{_KEY})*)\s*\]\]?\s*(?:#.*)?$")
 _TOKEN = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\'|\#[^\n]*|[\[\]{},]|\s+|[^\s"\'#\[\]{},]+')
-_POLYBIND = re.compile(r"^\s*polybind(?![A-Za-z0-9._-])", re.IGNORECASE)
+_CONNECTIVE = re.compile(r"^\s*connective(?![A-Za-z0-9._-])", re.IGNORECASE)
 
 _DEPS_TEMPLATE = """\
-{mark} a native dependency; uncomment and edit (or: polybind deps add NAME --target NAME::NAME)
+{mark} a native dependency; uncomment and edit (or: connective deps add NAME --target NAME::NAME)
 # [{p}deps.mylib]
 # version-spec = "~=1.0"
 # targets = ["mylib::mylib"]
-# runtime = true   # also needs "dependencies" in [project].dynamic and the polybind.metadata provider
+# runtime = true   # also needs "dependencies" in [project].dynamic and the connective.metadata provider
 #
 # [{p}deps.mylib.python]
 # package = "mylib"
@@ -174,9 +174,9 @@ def _version(root: Path, doc: Document, data: dict[str, Any], notes: list[str]) 
         return
     if static is not None:
         if static != header:
-            raise PolybindError(f"the header says version {header}, pyproject.toml says {static}: make them agree first")
+            raise ConnectiveError(f"the header says version {header}, pyproject.toml says {static}: make them agree first")
         notes.append(f"version: {header} is in the header and in pyproject.toml; to keep only the header, replace the "
-                     '`version` line of [project] with dynamic = ["version"] and run polybind init again')
+                     '`version` line of [project] with dynamic = ["version"] and run connective init again')
         return
     backend = data.get("build-system", {}).get("build-backend", "")
     if not backend.startswith(("scikit_build_core", "hatchling")) or "project" not in data:
@@ -185,17 +185,17 @@ def _version(root: Path, doc: Document, data: dict[str, Any], notes: list[str]) 
     if not doc.add_item("project", "dynamic", "version"):
         doc.under("project", 'dynamic = ["version"]')
     if backend.startswith("hatchling"):
-        doc.under("tool.hatch.version", 'source = "polybind"')
+        doc.under("tool.hatch.version", 'source = "connective"')
     else:
         providers = data.get("tool", {}).get("dynamic-metadata", [])
-        if not any(p.get("provider") == "polybind.metadata" for p in providers if isinstance(p, dict)):
-            doc.append('[[tool.dynamic-metadata]]\nprovider = "polybind.metadata"')
+        if not any(p.get("provider") == "connective.metadata" for p in providers if isinstance(p, dict)):
+            doc.append('[[tool.dynamic-metadata]]\nprovider = "connective.metadata"')
     notes.append(f"version: {header}, read from the header (dynamic)")
 
 
 def _cibuildwheel(doc: Document, requirement: str, notes: list[str]) -> None:
     before = f'pip install "{requirement}"'
-    repair = "polybind repair -w {dest_dir} {wheel}"
+    repair = "connective repair -w {dest_dir} {wheel}"
     for key, command in (("before-build", before), ("repair-wheel-command", repair)):
         found = []  # (table, the existing value or None)
         for name, start, end in list(doc.tables()):
@@ -207,13 +207,13 @@ def _cibuildwheel(doc: Document, requirement: str, notes: list[str]) -> None:
         for name, match in reversed(found):  # from the end, so the earlier positions stay right
             block = doc.text[: match.start()].rstrip("\n").rsplit("\n", 2)[-2:]
             line = doc.text[match.start() : doc.text.find("\n", match.end()) % (len(doc.text) + 1)]
-            if any(b.startswith(_MARK) for b in block) or "polybind repair" in line or "polybind[repair]" in line:
+            if any(b.startswith(_MARK) for b in block) or "connective repair" in line or "connective[repair]" in line:
                 continue
             suggestion = command
             if key == "before-build":
                 try:
                     old = _toml(line)[key]
-                except (PolybindError, KeyError):
+                except (ConnectiveError, KeyError):
                     old = None
                 if isinstance(old, str) and "\n" not in old:
                     suggestion = f"{old} && {command}"
@@ -231,29 +231,29 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
     """The files to write (path -> new text) and what to tell the user."""
     pyproject = root / PYPROJECT_FILE
     if not pyproject.is_file():
-        raise PolybindError(f"{root}: no {PYPROJECT_FILE}; polybind init adds polybind to an existing project")
+        raise ConnectiveError(f"{root}: no {PYPROJECT_FILE}; connective init adds connective to an existing project")
     original = pyproject.read_bytes().decode("utf-8")
     doc, data, notes = Document(original), _toml(original), []
-    requirement = f"polybind>={vendor._own_version()}"
+    requirement = f"connective>={vendor._own_version()}"
 
     requires = data.get("build-system", {}).get("requires")
     if requires is None:
         notes.append(f'no [build-system] requires: choose a build backend and add "{requirement}" to it')
-    elif old := [item for item in requires if _POLYBIND.match(item)]:
+    elif old := [item for item in requires if _CONNECTIVE.match(item)]:
         if requirement not in (item.replace(" ", "") for item in old):
-            notes.append(f"[build-system] asks for {old[0]!r}, installed is {vendor._own_version()}: see polybind upgrade")
+            notes.append(f"[build-system] asks for {old[0]!r}, installed is {vendor._own_version()}: see connective upgrade")
     elif not doc.add_item("build-system", "requires", requirement):
         notes.append(f'add "{requirement}" to [build-system] requires')
 
     _version(root, doc, data, notes)
-    _cibuildwheel(doc, f"polybind[repair]>={vendor._own_version()}", notes)
+    _cibuildwheel(doc, f"connective[repair]>={vendor._own_version()}", notes)
 
     dotfile = root / CONFIG_FILE
     own = Document(dotfile.read_bytes().decode("utf-8")) if dotfile.is_file() else doc
-    prefix = "" if dotfile.is_file() else "tool.polybind."
+    prefix = "" if dotfile.is_file() else "tool.connective."
     config = load_config(root).data
-    if not dotfile.is_file() and "polybind" not in data.get("tool", {}):
-        own.append("[tool.polybind]\nschema = 1")
+    if not dotfile.is_file() and "connective" not in data.get("tool", {}):
+        own.append("[tool.connective]\nschema = 1")
     if "path" not in config.get("vendor", {}):
         lines = 'path = "cmake/vendor"' + ("\ndeps = true" if deps else "")
         own.under(f"{prefix}vendor", lines)
@@ -266,18 +266,18 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
         if document.text == old.replace("\r\n", "\n"):
             continue
         if not _keeps(_toml(old), _toml(document.text)):
-            raise PolybindError(f"{path.name}: the layout of this file cannot be edited safely; add polybind by hand")
+            raise ConnectiveError(f"{path.name}: the layout of this file cannot be edited safely; add connective by hand")
         changes[path] = document.text.replace("\n", document.newline)
     return changes, notes
 
 
 def _cmake_lines(path: str, deps: bool, dispatch: bool) -> list[str]:
-    base = f"${{CMAKE_CURRENT_SOURCE_DIR}}/{path}/polybind"
+    base = f"${{CMAKE_CURRENT_SOURCE_DIR}}/{path}/connective"
     lines = []
     if deps:
-        lines += [f'include("{base}/PolybindDeps.cmake")', 'polybind_deps_load(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")']
+        lines += [f'include("{base}/ConnectiveDeps.cmake")', 'connective_deps_load(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")']
     if dispatch:
-        lines += [f'include("{base}/polybind-config.cmake")', "target_link_libraries(<module> PRIVATE polybind::polybind)"]
+        lines += [f'include("{base}/connective-config.cmake")', "target_link_libraries(<module> PRIVATE connective::connective)"]
     return lines
 
 
@@ -292,12 +292,12 @@ def cmd_init(args: argparse.Namespace) -> int:
     config = load_config(root)
     path = config.get("vendor", "path")
     if path is not None and not args.add_missing:
-        raise PolybindError(f"already initialised (vendor.path = '{path}'): use polybind sync or polybind upgrade, "
-                            "or polybind init --add-missing to add what is not there")
+        raise ConnectiveError(f"already initialised (vendor.path = '{path}'): use connective sync or connective upgrade, "
+                            "or connective init --add-missing to add what is not there")
     deps = bool(config.get("vendor", "deps", False)) if path is not None else not args.no_deps
     changes, notes = plan(root, deps)
     # before anything is written: a vendored file that was changed by hand stops the whole command
-    target = root / (path or "cmake/vendor") / "polybind"
+    target = root / (path or "cmake/vendor") / "connective"
     sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
     for file, text in changes.items():
         if not args.dry_run:
@@ -318,8 +318,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register ``polybind init``."""
-    text = "add polybind to an existing project (settings, version, cibuildwheel, vendored copy)"
+    """Register ``connective init``."""
+    text = "add connective to an existing project (settings, version, cibuildwheel, vendored copy)"
     p = subs.add_parser("init", help=text, description=text)
     p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
     p.add_argument("--add-missing", action="store_true", help="for an initialised project: add what is not there")

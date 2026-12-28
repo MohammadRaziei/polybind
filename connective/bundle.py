@@ -1,15 +1,15 @@
 """
-polybind.bundle
+connective.bundle
 ~~~~~~~~~~~~~~~
-``polybind bundle``: what a wheel, or an installed package, has inside it from its native dependencies.
+``connective bundle``: what a wheel, or an installed package, has inside it from its native dependencies.
 
-The build writes ``<package>/polybind_runtime/bundle.json`` (``polybind_package()`` in PolybindDeps.cmake, spec 8): every
+The build writes ``<package>/connective_runtime/bundle.json`` (``connective_package()`` in ConnectiveDeps.cmake, spec 8): every
 dependency it resolved, with version and provider, and what of it was installed into the wheel. This module finds that file
 in a wheel (``.whl``), in a directory (a package, a site-packages, an unpacked wheel) or in an importable package, and prints it.
 
-    polybind bundle novasvg-0.11.6-cp312-cp312-win_amd64.whl
-    polybind bundle --package novasvg
-    polybind bundle ./site-packages --json
+    connective bundle novasvg-0.11.6-cp312-cp312-win_amd64.whl
+    connective bundle --package novasvg
+    connective bundle ./site-packages --json
 """
 
 from __future__ import annotations
@@ -22,9 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from polybind.errors import PolybindError
+from connective.errors import ConnectiveError
 
-REPORT_DIR = "polybind_runtime"
+REPORT_DIR = "connective_runtime"
 REPORT_FILE = "bundle.json"
 SCHEMA = 1
 
@@ -47,11 +47,11 @@ def parse_report(text: str, location: str) -> Report:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise PolybindError(f"{location}: not valid JSON ({exc})") from exc
+        raise ConnectiveError(f"{location}: not valid JSON ({exc})") from exc
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
-        raise PolybindError(f"{location}: not a polybind bundle report of schema {SCHEMA} (written by a newer polybind?)")
+        raise ConnectiveError(f"{location}: not a connective bundle report of schema {SCHEMA} (written by a newer connective?)")
     if not isinstance(data.get("dependencies", {}), dict):
-        raise PolybindError(f"{location}: 'dependencies' must be an object")
+        raise ConnectiveError(f"{location}: 'dependencies' must be an object")
     return Report(location, data)
 
 
@@ -61,9 +61,9 @@ def _is_report(name: str) -> bool:
 
 
 def find_reports(source: Path) -> list[Report]:
-    """Every polybind_runtime/bundle.json in <source>: a wheel, a directory or the report file itself."""
+    """Every connective_runtime/bundle.json in <source>: a wheel, a directory or the report file itself."""
     if not source.exists():
-        raise PolybindError(f"{source}: no such file or directory")
+        raise ConnectiveError(f"{source}: no such file or directory")
     reports: list[Report] = []
     if source.is_file() and zipfile.is_zipfile(source):
         with zipfile.ZipFile(source) as archive:
@@ -76,8 +76,8 @@ def find_reports(source: Path) -> list[Report]:
         for path in found:
             reports.append(parse_report(path.read_text(encoding="utf-8"), str(path)))
     if not reports:
-        raise PolybindError(
-            f"{source}: no {REPORT_DIR}/{REPORT_FILE} in it (the package was not built with polybind_package())"
+        raise ConnectiveError(
+            f"{source}: no {REPORT_DIR}/{REPORT_FILE} in it (the package was not built with connective_package())"
         )
     return reports
 
@@ -87,10 +87,10 @@ def package_directory(name: str) -> Path:
     try:
         spec = importlib.util.find_spec(name)
     except (ImportError, ValueError) as exc:
-        raise PolybindError(f"package '{name}' cannot be looked up: {exc}") from exc
+        raise ConnectiveError(f"package '{name}' cannot be looked up: {exc}") from exc
     locations = list(spec.submodule_search_locations or []) if spec else []
     if not locations:
-        raise PolybindError(f"package '{name}' is not installed in this interpreter (or is not a package)")
+        raise ConnectiveError(f"package '{name}' is not installed in this interpreter (or is not a package)")
     return Path(locations[0])
 
 
@@ -105,7 +105,7 @@ def _installed(entry: dict[str, Any]) -> list[str]:
 def format_report(report: Report) -> str:
     data = report.data
     title = " ".join(x for x in (report.package, str(data.get("version", ""))) if x) or "package"
-    built = f", built with polybind {data['polybind']}" if data.get("polybind") else ""
+    built = f", built with connective {data['connective']}" if data.get("connective") else ""
     out = [f"{title}{built}", f"  {report.location}"]
     dependencies = report.dependencies
     if not dependencies:
@@ -123,7 +123,7 @@ def format_report(report: Report) -> str:
 
 def cmd_bundle(args: argparse.Namespace) -> int:
     if bool(args.path) == bool(args.package):
-        raise PolybindError("give a PATH (wheel, directory or bundle.json) or --package NAME, not both and not neither")
+        raise ConnectiveError("give a PATH (wheel, directory or bundle.json) or --package NAME, not both and not neither")
     source = package_directory(args.package) if args.package else Path(args.path)
     reports = find_reports(source)
     if args.json:
@@ -138,7 +138,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     parser = subs.add_parser(
         "bundle",
         help=help_,
-        description=f"{help_.capitalize()}: reads polybind_runtime/bundle.json, which polybind_package() in CMake wrote.",
+        description=f"{help_.capitalize()}: reads connective_runtime/bundle.json, which connective_package() in CMake wrote.",
     )
     parser.add_argument("path", nargs="?", help="a .whl, a directory (package, site-packages, unpacked wheel) or a bundle.json")
     parser.add_argument("--package", metavar="NAME", help="an importable package instead of a path")

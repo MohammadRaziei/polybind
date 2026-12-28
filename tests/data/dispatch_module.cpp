@@ -1,6 +1,6 @@
-// A toy nanobind module that uses polybind/dispatch.hpp with three kinds: two array kinds (uint8 and float) and a class; two more
-// array kinds without a framework (no numpy) and two classes of one function (polybind::in, polybind::class_kind).
-// tests/test_dispatch_headers.py builds it (through CMake, against polybind::polybind) and runs tests/data/dispatch_checks.py.
+// A toy nanobind module that uses connective/dispatch.hpp with three kinds: two array kinds (uint8 and float) and a class; two more
+// array kinds without a framework (no numpy) and two classes of one function (connective::in, connective::class_kind).
+// tests/test_dispatch_headers.py builds it (through CMake, against connective::connective) and runs tests/data/dispatch_checks.py.
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -14,7 +14,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include <polybind/nanobind.hpp>
+#include <connective/nanobind.hpp>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -39,7 +39,7 @@ struct Mat {
 struct Pic {
     std::vector<int> v{1, 2, 3};
 };
-// two classes that have the same members: one function is a method of both (polybind::in)
+// two classes that have the same members: one function is a method of both (connective::in)
 struct Box {
     std::vector<int> v{1, 2, 3};
 };
@@ -47,7 +47,7 @@ struct Crate {
     std::vector<int> v{10, 20};
 };
 
-// What polybind::array_kind needs to know about the matrix
+// What connective::array_kind needs to know about the matrix
 struct MatTraits {
     template <class T>
     using matrix = Mat<T>;
@@ -76,18 +76,18 @@ mode mode_from_name(std::string_view n) {
 }
 
 template <>
-struct polybind::enum_names<mode> {
+struct connective::enum_names<mode> {
     static constexpr bool enabled = true;
     static mode from_name(std::string_view n) { return mode_from_name(n); }
 };
 
-// ---- how Python sees each kind: two matrices in one line each (polybind::array_kind), and a class
+// ---- how Python sees each kind: two matrices in one line each (connective::array_kind), and a class
 template <>
-struct polybind::nanobind_backend::kind<Mat<std::uint8_t>> : polybind::array_kind<MatTraits, std::uint8_t> {};
+struct connective::nanobind_backend::kind<Mat<std::uint8_t>> : connective::array_kind<MatTraits, std::uint8_t> {};
 template <>
-struct polybind::nanobind_backend::kind<Mat<float>> : polybind::array_kind<MatTraits, float> {};
+struct connective::nanobind_backend::kind<Mat<float>> : connective::array_kind<MatTraits, float> {};
 template <>
-struct polybind::nanobind_backend::kind<Pic> {
+struct connective::nanobind_backend::kind<Pic> {
     using const_arg = const Pic&;
     using mutable_arg = Pic&;
     using mutable_ret = Pic&;
@@ -107,22 +107,22 @@ struct polybind::nanobind_backend::kind<Pic> {
     static constexpr auto new_policy = nb::rv_policy::automatic;
     static Pic wrap(Pic&& p) { return std::move(p); }
 };
-inline constexpr polybind::kinds<Pic, Mat<std::uint8_t>, Mat<float>> my_kinds{};
+inline constexpr connective::kinds<Pic, Mat<std::uint8_t>, Mat<float>> my_kinds{};
 
-// arrays that need no NumPy: polybind::own_array gives polybind's Array (buffer protocol, DLPack, .numpy()), a view with no copy
+// arrays that need no NumPy: connective::own_array gives connective's Array (buffer protocol, DLPack, .numpy()), a view with no copy
 template <>
-struct polybind::nanobind_backend::kind<Mat<std::int32_t>> : polybind::array_kind<MatTraits, std::int32_t, polybind::own_array> {};
+struct connective::nanobind_backend::kind<Mat<std::int32_t>> : connective::array_kind<MatTraits, std::int32_t, connective::own_array> {};
 template <>
-struct polybind::nanobind_backend::kind<Mat<double>> : polybind::array_kind<MatTraits, double, polybind::own_array> {};
-inline constexpr polybind::kinds<Mat<std::int32_t>, Mat<double>> raw_kinds{};
+struct connective::nanobind_backend::kind<Mat<double>> : connective::array_kind<MatTraits, double, connective::own_array> {};
+inline constexpr connective::kinds<Mat<std::int32_t>, Mat<double>> raw_kinds{};
 
-// a result of a kind that makes its own array (polybind::make_array): a matrix stored by columns, seen with strides, with no copy
+// a result of a kind that makes its own array (connective::make_array): a matrix stored by columns, seen with strides, with no copy
 struct Cols {
     std::size_t rows = 0, cols = 0;
     std::vector<double> v;  // by columns: v[j * rows + i]
 };
 template <>
-struct polybind::nanobind_backend::kind<Cols> {
+struct connective::nanobind_backend::kind<Cols> {
     using new_ret = nb::object;
     static constexpr auto new_policy = nb::rv_policy::automatic;
     static new_ret wrap(Cols&& c) {
@@ -130,16 +130,16 @@ struct polybind::nanobind_backend::kind<Cols> {
         nb::capsule owner(owned, [](void* p) noexcept { delete static_cast<Cols*>(p); });
         const std::size_t shape[2] = {owned->rows, owned->cols};
         const std::int64_t strides[2] = {1, std::int64_t(owned->rows)};  // in elements
-        return polybind::make_array<double>(owned->v.data(), 2, shape, owner, strides);
+        return connective::make_array<double>(owned->v.data(), 2, shape, owner, strides);
     }
 };
 
-// two classes as kinds in one line each (polybind::class_kind)
+// two classes as kinds in one line each (connective::class_kind)
 template <>
-struct polybind::nanobind_backend::kind<Box> : polybind::class_kind<Box> {};
+struct connective::nanobind_backend::kind<Box> : connective::class_kind<Box> {};
 template <>
-struct polybind::nanobind_backend::kind<Crate> : polybind::class_kind<Crate> {};
-inline constexpr polybind::kinds<Box, Crate> box_kinds{};
+struct connective::nanobind_backend::kind<Crate> : connective::class_kind<Crate> {};
+inline constexpr connective::kinds<Box, Crate> box_kinds{};
 
 // ---- the functions of the "library": one per kind
 void add(Pic& p, int n, mode m) {
@@ -235,44 +235,44 @@ NB_MODULE(dispatch_module, m) {
     nb::enum_<mode>(m, "Mode").value("LUMA", mode::luma).value("EACH", mode::each);
 
     // a void lambda, one generic parameter, an int and an enum
-    polybind::def_dispatch(m, pic, "add_inplace", my_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a,
+    connective::def_dispatch(m, pic, "add_inplace", my_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a,
                            "n"_a, "mode"_a = "luma", "adds n");
     // a lambda that gives its argument back
-    polybind::def_dispatch(m, pic, "add2_inplace", my_kinds, [](auto& x, int n, mode md) -> auto& { return add_ret(x, n, md); },
+    connective::def_dispatch(m, pic, "add2_inplace", my_kinds, [](auto& x, int n, mode md) -> auto& { return add_ret(x, n, md); },
                            "x"_a, "n"_a, "mode"_a = "luma");
     // two generic parameters: a second value of the same kind
-    polybind::def_dispatch(m, pic, "mix_inplace", my_kinds, [](auto& x, const auto& r) { mix(x, r); }, "x"_a, "other"_a);
+    connective::def_dispatch(m, pic, "mix_inplace", my_kinds, [](auto& x, const auto& r) { mix(x, r); }, "x"_a, "other"_a);
     // a lambda that returns another object than its argument: found when it runs
-    polybind::def_dispatch(m, pic, "bad_inplace", my_kinds, [](auto& x) -> auto& {
+    connective::def_dispatch(m, pic, "bad_inplace", my_kinds, [](auto& x) -> auto& {
         static Pic other;
         if constexpr (std::is_same_v<std::decay_t<decltype(x)>, Pic>) return other;
         else return x;
     }, "x"_a);
     // the lint: it changes its argument, and its name does not end with _inplace
-    polybind::def_dispatch(m, pic, "add3", my_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a, "n"_a,
+    connective::def_dispatch(m, pic, "add3", my_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a, "n"_a,
                            "mode"_a = "luma");
     // a function that makes a new value: the same kind, another kind, a second value of the kind
-    polybind::def_dispatch(m, pic, "scaled", my_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); },
+    connective::def_dispatch(m, pic, "scaled", my_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); },
                            "x"_a, "n"_a, "mode"_a = "luma", "a new value");
-    polybind::def_dispatch(m, pic, "bytes", my_kinds, [](const auto& x) { return bytes(x); }, "x"_a);
-    polybind::def_dispatch(m, pic, "blended", my_kinds, [](const auto& x, const auto& r) { return blended(x, r); }, "x"_a,
+    connective::def_dispatch(m, pic, "bytes", my_kinds, [](const auto& x) { return bytes(x); }, "x"_a);
+    connective::def_dispatch(m, pic, "blended", my_kinds, [](const auto& x, const auto& r) { return blended(x, r); }, "x"_a,
                            "other"_a);
     // the lint the other way round: it does not change its argument, and its name ends with _inplace
     // a number as the result: an int for a uint8 array and a Pic, a double for a float array
-    polybind::def_dispatch(m, pic, "total", my_kinds, [](const auto& x) { return total(x); }, "x"_a);
+    connective::def_dispatch(m, pic, "total", my_kinds, [](const auto& x) { return total(x); }, "x"_a);
     // a result of three channels, whatever the argument has
-    polybind::def_dispatch(m, pic, "tripled", polybind::kinds<Mat<std::uint8_t>, Mat<float>>{}, [](const auto& x) { return tripled(x); },
+    connective::def_dispatch(m, pic, "tripled", connective::kinds<Mat<std::uint8_t>, Mat<float>>{}, [](const auto& x) { return tripled(x); },
                            "x"_a);
-    polybind::def_dispatch(m, pic, "peek_inplace", my_kinds, [](const auto& x) { return bytes(x); }, "x"_a);
+    connective::def_dispatch(m, pic, "peek_inplace", my_kinds, [](const auto& x) { return bytes(x); }, "x"_a);
 
     // arrays without a framework: a function that changes its argument, and one that makes a new value (any buffer is read)
-    polybind::def_dispatch(m, pic, "add_raw_inplace", raw_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a, "n"_a,
+    connective::def_dispatch(m, pic, "add_raw_inplace", raw_kinds, [](auto& x, int n, mode md) { add(x, n, md); }, "x"_a, "n"_a,
                            "mode"_a = "luma");
-    polybind::def_dispatch(m, pic, "scaled_raw", raw_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); }, "x"_a,
+    connective::def_dispatch(m, pic, "scaled_raw", raw_kinds, [](const auto& x, int n, mode md) { return scaled(x, n, md); }, "x"_a,
                            "n"_a, "mode"_a = "luma");
 
     // a result that is an array of a kind of its own, by columns (strides): the same shape as the argument, 10 * row + column
-    polybind::def_dispatch(m, pic, "by_columns", raw_kinds, [](const auto& x) {
+    connective::def_dispatch(m, pic, "by_columns", raw_kinds, [](const auto& x) {
         Cols c{std::size_t(x.h), std::size_t(x.w), {}};
         c.v.resize(c.rows * c.cols);
         for (std::size_t i = 0; i < c.rows; ++i)
@@ -280,22 +280,22 @@ NB_MODULE(dispatch_module, m) {
         return c;
     }, "x"_a);
 
-    // two classes, one function: a method of each (polybind::in), a function of the module for both
+    // two classes, one function: a method of each (connective::in), a function of the module for both
     auto box = nb::class_<Box>(m, "Box").def(nb::init<>()).def_prop_ro("v", [](const Box& b) { return b.v; });
     auto crate = nb::class_<Crate>(m, "Crate").def(nb::init<>()).def_prop_ro("v", [](const Crate& c) { return c.v; });
-    polybind::def_dispatch(m, polybind::in(box, crate), "grow_inplace", box_kinds, [](auto& x, int n) -> auto& {
+    connective::def_dispatch(m, connective::in(box, crate), "grow_inplace", box_kinds, [](auto& x, int n) -> auto& {
         for (int& e : x.v) e += n;
         return x;
     }, "x"_a, "n"_a);
-    polybind::def_dispatch(m, polybind::in(box, crate), "times", box_kinds, [](const auto& x, int n) { return times(x, n); }, "x"_a,
+    connective::def_dispatch(m, connective::in(box, crate), "times", box_kinds, [](const auto& x, int n) { return times(x, n); }, "x"_a,
                            "n"_a);
-    polybind::def_dispatch(m, polybind::in(box, crate), "joined", box_kinds, [](const auto& x, const auto& y) {
+    connective::def_dispatch(m, connective::in(box, crate), "joined", box_kinds, [](const auto& x, const auto& y) {
         auto o = x;
         o.v.insert(o.v.end(), y.v.begin(), y.v.end());
         return o;
     }, "x"_a, "other"_a);
     // a single class as before, for a kind that has no class of its own here: a function of the module only
-    polybind::def_dispatch(m, box, "plus_inplace", box_kinds, [](auto& x, int n) {
+    connective::def_dispatch(m, box, "plus_inplace", box_kinds, [](auto& x, int n) {
         for (int& e : x.v) e += n;
     }, "x"_a, "n"_a);
 }

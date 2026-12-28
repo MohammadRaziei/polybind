@@ -75,10 +75,10 @@ jobs:
       # The wheel that was just built, by path, with its `test` extra. `--find-links` + the name would let pip take the
       # same version from PyPI (a release that is already published, without this extra) instead of this build.
       - name: Install wheel
-        run: python -m pip install "$(ls dist/polybind-*.whl)[test,build]" nanobind numpy scikit-build-core hatchling setuptools uv
+        run: python -m pip install "$(ls dist/connective-*.whl)[test,build]" nanobind numpy scikit-build-core hatchling setuptools uv
 
-      - name: test polybind installation 
-        run: polybind -h
+      - name: test connective installation 
+        run: connective -h
 
       - name: Checkout repository
         uses: actions/checkout@v3
