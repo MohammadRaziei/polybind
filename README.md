@@ -201,6 +201,20 @@ provider, so check that the same version is on the package index. (`upgrade` rai
 
 Also: `deps validate`, `deps list [--json]`, and `deps export` (the JSON the resolver reads).
 
+### Set up a development build from CMake
+
+```cmake
+include(cmake/vendor/connective/ConnectiveDeps.cmake)
+if(NOT SKBUILD)
+    connective_python_setup(EXTRAS test)
+endif()
+```
+
+It installs what is missing of `[build-system].requires` and the `test` extra. For a short list of your own:
+`connective_python_requires(nanobind "pytest>=8")`. For a step after an installation:
+`connective_python_setup(EXTRAS browser POST_INSTALL playwright install chromium)`. Use a virtual environment when the
+system manages your Python.
+
 ## Building without Python
 
 A build without Python uses what `connective.lock` recorded and cannot tell that the settings changed afterwards. Run

@@ -1743,3 +1743,206 @@ if hasattr(_os, "add_dll_directory"):  # Windows only: the function is asked for
         endforeach()
     endif()
 endfunction()
+
+# ---- Python requirements of a development build ----------------------------------------------------------------------
+#
+#   connective_python_setup([ROOT <dir>] [PYTHON <exe>] [EXTRAS <name>...] [GROUPS <name>...] [POST_INSTALL <module> [arg...]])
+#       [build-system].requires of <dir>/pyproject.toml, the named extras and the named dependency groups.
+#       POST_INSTALL runs `python -m <module> ...`, only after something was installed.
+#   connective_python_requires(<requirement>... [PYTHON <exe>])
+#       just these (a requirement with a ";" marker belongs in pyproject.toml).
+#
+# connective does not have to be installed: it is a requirement like the others. Only what is missing is installed, with
+# uv when found, else pip. Nothing happens under `pip install` (SKBUILD), where the build backend provides them, and with
+# CONNECTIVE_DEPS_OFFLINE the missing ones are only reported.
+
+set(_CONNECTIVE_SETUP_SCRIPT [==[
+import argparse, re, shutil, subprocess, sys
+from importlib import metadata
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--root")
+parser.add_argument("--offline", action="store_true")
+for flag in ("--extra", "--group", "--require"):
+    parser.add_argument(flag, action="append", default=[])
+args = parser.parse_args()
+
+def fail(text):
+    sys.exit("connective setup: " + text)
+
+def load(*names):
+    for name in names:
+        try:
+            return __import__(name, fromlist=["_"])
+        except ImportError:
+            pass
+    return None
+
+def key(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+def from_project():
+    toml = load("tomllib", "tomli", "pip._vendor.tomli")
+    if toml is None:
+        fail("reading pyproject.toml needs Python 3.11+, tomli or pip")
+    with open(args.root + "/pyproject.toml", "rb") as stream:
+        data = toml.load(stream)
+    project = data.get("project", {})
+    extras = {key(k): v for k, v in project.get("optional-dependencies", {}).items()}
+    groups = {key(k): v for k, v in data.get("dependency-groups", {}).items()}
+    out, seen = [], set()
+
+    def add(item):
+        # an extra that names the project itself ("name[other]") stands for those extras
+        match = re.match(r"\s*([A-Za-z0-9._-]+)\s*\[([^\]]*)\]", item)
+        if match and key(match.group(1)) == key(project.get("name", "")):
+            for name in match.group(2).split(","):
+                add_extra(name.strip())
+        else:
+            out.append(item)
+
+    def add_extra(name):
+        if key(name) not in extras:
+            fail("unknown extra '%s' (known: %s)" % (name, ", ".join(extras) or "none"))
+        if ("extra", key(name)) not in seen:
+            seen.add(("extra", key(name)))
+            for item in extras[key(name)]:
+                add(item)
+
+    def add_group(name):
+        if key(name) not in groups:
+            fail("unknown dependency group '%s' (known: %s)" % (name, ", ".join(groups) or "none"))
+        if ("group", key(name)) not in seen:
+            seen.add(("group", key(name)))
+            for item in groups[key(name)]:
+                if isinstance(item, str):
+                    add(item)
+                else:
+                    add_group(item["include-group"])
+
+    for item in data.get("build-system", {}).get("requires", []):
+        add(item)
+    for name in args.extra:
+        add_extra(name)
+    for name in args.group:
+        add_group(name)
+    return out
+
+packaging = load("packaging.requirements", "pip._vendor.packaging.requirements")
+
+def satisfied(req, extra=""):
+    if req.marker and not req.marker.evaluate({"extra": extra}):
+        return True
+    try:
+        dist = metadata.distribution(req.name)
+    except metadata.PackageNotFoundError:
+        return False
+    if req.url or not req.specifier.contains(dist.version, prereleases=True):
+        return False
+    for name in req.extras:
+        for line in dist.requires or []:
+            child = packaging.Requirement(line)
+            if child.marker and child.marker.evaluate({"extra": name}) and not satisfied(child, name):
+                return False
+    return True
+
+reqs = list(dict.fromkeys((from_project() if args.root else []) + args.require))
+# without `packaging` or pip nothing can be checked: the installer gets the whole list and decides
+missing = reqs if packaging is None else [r for r in reqs if not satisfied(packaging.Requirement(r))]
+if not missing:
+    sys.exit(0)
+if args.offline:
+    print("offline, not installed: " + " ".join(missing))
+    sys.exit(0)
+uv = shutil.which("uv")
+if uv:
+    command = [uv, "pip", "install", "--python", sys.executable]
+else:
+    command = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check"]
+print("installing: " + " ".join(missing), flush=True)
+if subprocess.run(command + missing).returncode:
+    fail("could not install: " + " ".join(missing))
+print("connective setup: installed")
+]==])
+
+function(_connective_setup_run python installed)
+    set(${installed} FALSE PARENT_SCOPE)
+    set(_offline)
+    if(CONNECTIVE_DEPS_OFFLINE)
+        set(_offline --offline)
+    endif()
+    execute_process(COMMAND "${python}" -c "${_CONNECTIVE_SETUP_SCRIPT}" ${_offline} ${ARGN}
+        RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT _result EQUAL 0)
+        message(FATAL_ERROR "the Python requirements could not be installed into ${python}\n${_output}\n"
+            "An interpreter that the system manages refuses this (PEP 668). Use a virtual environment:\n"
+            "  python3 -m venv .venv && . .venv/bin/activate\n"
+            "then configure again in a new build directory (or pass -DPython3_EXECUTABLE=<.venv>/bin/python).")
+    endif()
+    if(_output STREQUAL "")
+        return()
+    endif()
+    if(CONNECTIVE_DEPS_OFFLINE)
+        message(WARNING "connective: ${_output}")
+        return()
+    endif()
+    message(STATUS "connective: ${_output}")
+    if(_output MATCHES "connective setup: installed")
+        set(${installed} TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
+macro(_connective_setup_python out given)
+    if(NOT "${given}" STREQUAL "")
+        set(${out} "${given}")
+    elseif(Python_EXECUTABLE)
+        set(${out} "${Python_EXECUTABLE}")
+    else()
+        if(NOT Python3_EXECUTABLE)
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        endif()
+        set(${out} "${Python3_EXECUTABLE}")
+    endif()
+endmacro()
+
+function(connective_python_setup)
+    cmake_parse_arguments(_a "" "ROOT;PYTHON" "EXTRAS;GROUPS;POST_INSTALL" ${ARGN})
+    if(_a_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "connective_python_setup: unknown argument(s): ${_a_UNPARSED_ARGUMENTS}")
+    endif()
+    if(SKBUILD)
+        return()
+    endif()
+    if(NOT _a_ROOT)
+        set(_a_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+    _connective_setup_python(_python "${_a_PYTHON}")
+    set(_args --root "${_a_ROOT}")
+    foreach(_name IN LISTS _a_EXTRAS)
+        list(APPEND _args --extra "${_name}")
+    endforeach()
+    foreach(_name IN LISTS _a_GROUPS)
+        list(APPEND _args --group "${_name}")
+    endforeach()
+    _connective_setup_run("${_python}" _installed ${_args})
+    if(_installed AND _a_POST_INSTALL)
+        execute_process(COMMAND "${_python}" -m ${_a_POST_INSTALL} RESULT_VARIABLE _result)
+        if(NOT _result EQUAL 0)
+            string(REPLACE ";" " " _command "${_a_POST_INSTALL}")
+            message(FATAL_ERROR "connective: POST_INSTALL failed; run it by hand: ${_python} -m ${_command}")
+        endif()
+    endif()
+endfunction()
+
+function(connective_python_requires)
+    cmake_parse_arguments(_a "" "PYTHON" "" ${ARGN})
+    if(SKBUILD OR NOT _a_UNPARSED_ARGUMENTS)
+        return()
+    endif()
+    _connective_setup_python(_python "${_a_PYTHON}")
+    set(_args)
+    foreach(_requirement IN LISTS _a_UNPARSED_ARGUMENTS)
+        list(APPEND _args --require "${_requirement}")
+    endforeach()
+    _connective_setup_run("${_python}" _installed ${_args})
+endfunction()

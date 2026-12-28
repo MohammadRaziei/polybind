@@ -8,6 +8,10 @@ the settings files).
 
 ## [0.15.0]
 
+- `connective_python_setup()` and `connective_python_requires()` in `ConnectiveDeps.cmake`: a development build installs
+  the Python requirements it lacks (`[build-system].requires`, chosen extras and dependency groups, an optional
+  `POST_INSTALL` module), and stops with a virtual-environment hint when the interpreter refuses. `connective` itself
+  does not have to be installed.
 - The vendored files and `connective.lock` start with a note not to edit them and the command to use instead.
 
 ### Fixed
