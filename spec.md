@@ -554,9 +554,34 @@ tests yet, unlike one written by `deps record`. **[done]**
 
 `connective repair` and a wheel without `bundle.json` (section 8), decided by the settings in the current directory: no run-time dependency, repaired silently; one (also in a group), an error; no settings, a warning.
 
+`[connective] declared` is the sha256 of the dependency tables of the settings file, as text: the lines under `[deps...]` or
+`[tool.connective.deps...]`, without spaces, tabs, blank and comment lines, with `\` read as `/`. It is written with the
+recorded settings. A CMake build that reads the lock compares it and **warns** when it differs; it does not stop.
+Dependencies written as inline tables outside those headers are not covered. **[done]**
+
 ## 19. `connective build` **[done]**, run on Linux only
 
-`build cpp` runs `cmake` (configure, build) and `ctest`; `build python` runs `python -m build --wheel` and `connective repair`
-(not for a pure wheel). Each command is printed and `--dry-run` runs none. It generates no CMake and adds no settings.
+`build cpp` runs `cmake` (configure, build) and no tests; `build python` runs `python -m build --wheel` and `connective repair`
+(not for a pure wheel). Each command is printed and `--dry-run` runs none. It generates no CMake.
 `--provider` sets `CONNECTIVE_DEPS_PROVIDER`; for the wheel it needs scikit-build-core. The extra `build` holds `build`
-and the repair tool of the platform.
+and the repair tool of the platform. `-j N` (`0`: the number of CPUs) limits the jobs; without it nothing is passed.
+
+`[build] environment`, `[build.cpp] before-build, build-dir, config, cmake-args` and `[build.python] before-build` are optional.
+Command line beats the settings, the settings beat the defaults. Hooks run in a shell, in the project directory.
+
+## 20. `connective test` and `connective dist` **[done]**, run on Linux only
+
+`test [cpp|python]` builds and then tests. Without a target: `[test] targets`, else what the project has; `cpp` is skipped when
+no `CMakeLists.txt` adds a test. A target named on the command line or in `targets` with no tests is an error.
+
+- `cpp`: `ctest`; `-k` is `-R`.
+- `python`: the built wheel is installed in a fresh environment and `pytest` runs against it, not against the sources; `-k` is `-k`.
+- `[test.<target>] before-test, test-command, test-args`; `python` also `test-requires`. `test-command` replaces the runner and
+  cannot be combined with `test-args`, `-k` or `--`. For `python` it runs in an empty directory; `{project}` is the root.
+  `test-command`, `test-requires` and `test-extras` of `[tool.cibuildwheel]` apply unless set here.
+- Arguments after `--` go to the runner. One target's failure does not stop the other. A `-k` that matches nothing anywhere fails.
+
+`dist [cpp|python]` builds, tests and packs into `[dist] dir` (default `dist`); nothing is written unless every target succeeds.
+`cpp` packs what the `install()` rules install, as `tar.gz` or `zip` (`--dist-format`, `[dist.cpp] dist-format`), not repaired.
+`python` ships the very wheel that was tested; `[dist.python] sdist = true` adds an untested sdist. `[dist] needs` defaults to
+`["test"]`; written out, a project without tests is an error. `--skip-test` skips them.

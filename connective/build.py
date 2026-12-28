@@ -43,11 +43,12 @@ def settings(root: Path, section: str, target: str = "") -> dict:
     return body.get(target, {}) if target else body
 
 
-def shell(command: str, root: Path, dry_run: bool) -> None:
+def shell(command: str | list[str], root: Path, dry_run: bool, cwd: Path | None = None) -> None:
     """A hook from the settings, run by the shell in the project directory, like cibuildwheel does."""
-    command = command.replace("{project}", str(root))
+    command = command if isinstance(command, str) else " && ".join(command)  # cibuildwheel allows a list
+    command = command.replace("{project}", str(root)).replace("{package}", str(root))
     print("+ " + command, flush=True)
-    if not dry_run and subprocess.run(command, shell=True, check=False, cwd=root).returncode:
+    if not dry_run and subprocess.run(command, shell=True, check=False, cwd=cwd or root).returncode:
         raise ConnectiveError(f"command failed: {command}")
 
 

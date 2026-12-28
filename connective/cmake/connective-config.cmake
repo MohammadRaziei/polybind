@@ -1,3 +1,6 @@
+# DO NOT EDIT: this file belongs to connective, and a copy in your project is replaced by it.
+# To update it: `pip install -U connective && cnv upgrade`. To undo local edits: `cnv sync --force`.
+#
 # connective-config.cmake: the target connective::connective, the C++ dispatch helpers (header-only):
 #
 #     #include <connective/dispatch.hpp>     # one Python name for a function on several kinds of data

@@ -17,6 +17,7 @@ See spec.md, section 9.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -33,7 +34,10 @@ _VERSION = re.compile(r"^[0-9]+(\.[0-9A-Za-z]+)*$")
 _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _ENTRY_KEYS = {"tag", "provider", "commit"}
 
-HEADER = "# connective.lock: written by connective (`sync`, `upgrade`, `deps record`). Do not edit by hand.\n"
+HEADER = (
+    "# DO NOT EDIT: connective.lock is written by connective. Commit it.\n"
+    "# After changing the settings run `cnv sync`; for newer dependency versions run `cnv deps update`.\n"
+)
 
 
 class LockError(ConfigError):
@@ -57,6 +61,8 @@ class Lock:
     vendor_files: dict[str, str] = field(default_factory=dict)
     # the settings file this lock belongs to, relative to the lock
     owner: str | None = None
+    # fingerprint of the dependency tables the recorded settings came from (see declared_fingerprint)
+    declared: str | None = None
 
 
 SETTINGS_FILES = ("connective.toml", "pyproject.toml")
@@ -64,6 +70,25 @@ SETTINGS_FILES = ("connective.toml", "pyproject.toml")
 
 def default_owner(root: Path) -> str | None:
     return next((name for name in SETTINGS_FILES if (root / name).is_file()), None)
+
+
+_DEPS_HEADER = re.compile(r"^\[(tool\.connective\.)?deps[.\]]")
+
+
+def declared_fingerprint(root: Path, owner: str | None = None) -> str | None:
+    """sha256 of the dependency tables of the settings file, as text. CMake computes the same with no TOML parser:
+    the lines under ``[deps...]`` / ``[tool.connective.deps...]``, without blanks, spaces, tabs and comment lines."""
+    name = owner or default_owner(root)
+    if name is None or not (root / name).is_file():
+        return None
+    kept, inside = [], False
+    for raw in (root / name).read_text(encoding="utf-8").split("\n"):
+        line = raw.replace(" ", "").replace("\t", "").replace("\r", "").replace("\\", "/")
+        if line.startswith("["):
+            inside = bool(_DEPS_HEADER.match(line))
+        if inside and line and not line.startswith("#"):
+            kept.append(line + "\n")
+    return hashlib.sha256("".join(kept).encode()).hexdigest()
 
 
 def check_owner(root: Path) -> None:
@@ -145,6 +170,7 @@ def read_lock(path: Path) -> Lock:
     lock.connective_version = tool.get("version")
     lock.vendor_files = dict(files)
     lock.owner = tool.get("settings")
+    lock.declared = tool.get("declared")
     if lock.owner is not None and lock.owner not in SETTINGS_FILES:
         raise LockError(f"{origin}: connective.settings must be one of {', '.join(SETTINGS_FILES)}")
     for name, body in deps.items():
@@ -197,7 +223,7 @@ def _key(name: str) -> str:
 
 def render_lock(lock: Lock) -> str:
     lines = [HEADER.rstrip("\n"), "", f"schema = {SCHEMA_VERSION}"]
-    tool = [("version", lock.connective_version), ("settings", lock.owner)]
+    tool = [("version", lock.connective_version), ("settings", lock.owner), ("declared", lock.declared)]
     if any(value for _key_, value in tool):  # version first: CMake reads it right after the header
         lines += ["", "[connective]", *(f"{key} = {json.dumps(value)}" for key, value in tool if value)]
     if lock.vendor_files:

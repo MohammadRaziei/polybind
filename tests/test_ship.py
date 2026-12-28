@@ -127,3 +127,9 @@ def test_jobs_reach_the_build_and_ctest(tmp_path: Path) -> None:
     assert run(tmp_path, "build", "cpp", "-j", "x", "--dry-run").returncode == 2
     assert f"--parallel {os.cpu_count()}" in run(tmp_path, "build", "cpp", "-j", "0", "--dry-run").stdout
     assert "--parallel" not in run(tmp_path, "build", "cpp", "--dry-run").stdout
+
+
+def test_dry_run_claims_no_result(tmp_path: Path) -> None:
+    cpp(tmp_path)
+    (tmp_path / "connective.toml").write_text('[test.cpp]\ntest-command = "echo mine"\n')
+    assert "passed" not in run(tmp_path, "test", "cpp", "--dry-run").stdout

@@ -40,11 +40,12 @@ def _lock_problem(root: Path) -> str | None:
     """Why connective.lock cannot serve a build with no Python, or None."""
     from connective.config import load_config  # noqa: PLC0415 (only --deps needs them)
     from connective.deps import declared_settings, load_dependencies  # noqa: PLC0415
-    from connective.lock import Lock, read_lock  # noqa: PLC0415
+    from connective.lock import Lock, declared_fingerprint, read_lock  # noqa: PLC0415
 
     lock_path = root / "connective.lock"
     lock = read_lock(lock_path) if lock_path.is_file() else Lock()
-    if lock.settings != declared_settings(load_dependencies(load_config(root))):
+    deps = load_dependencies(load_config(root))
+    if lock.settings != declared_settings(deps) or (lock.settings and lock.declared != declared_fingerprint(root, lock.owner)):
         return "connective.lock: the recorded settings are missing or out of date (run `connective vendor --deps`)"
     return None
 
@@ -53,7 +54,7 @@ def _record_settings(root: Path) -> None:
     """Put the declared settings into connective.lock (tags and providers stay as recorded)."""
     from connective.config import load_config  # noqa: PLC0415
     from connective.deps import check_lock, declared_settings, load_dependencies  # noqa: PLC0415
-    from connective.lock import Lock, read_lock, write_lock  # noqa: PLC0415
+    from connective.lock import Lock, declared_fingerprint, read_lock, write_lock  # noqa: PLC0415
 
     deps = load_dependencies(load_config(root))
     lock_path = root / "connective.lock"
@@ -62,6 +63,7 @@ def _record_settings(root: Path) -> None:
     if errors:
         raise ConnectiveError("; ".join(errors))
     lock.settings = declared_settings(deps)
+    lock.declared = declared_fingerprint(lock_path.parent, lock.owner)
     write_lock(lock_path, lock)
 
 

@@ -68,7 +68,8 @@ def _test_cpp(root: Path, args: argparse.Namespace, strict: bool) -> None:
         if args.filter or args.extra:
             raise ConnectiveError("cpp: -k and -- cannot be added to test-command")
         build.shell(own["test-command"], root, args.dry_run)
-        print("cpp: passed")
+        if not args.dry_run:
+            print("cpp: passed")
         return
     command = ["ctest", "--test-dir", str(directory), "-C", args.config]
     parallel = ["-j", str(args.jobs)] if args.jobs else []  # tests run in parallel only when asked: they may share files
@@ -149,8 +150,9 @@ def _test_python(root: Path, args: argparse.Namespace, wheel: Path | None, work:
     if command := own.get("test-command"):
         if args.filter or args.extra:
             raise ConnectiveError("python: -k and -- cannot be added to test-command")
-        build.shell(command, root, args.dry_run)
-        print("python: passed")
+        build.shell(command, root, args.dry_run, cwd=work)  # not in the sources, which would shadow the wheel
+        if not args.dry_run:
+            print("python: passed")
         return
     pytest = [python, "-m", "pytest", str(tests), "--import-mode=importlib", "-p", "no:cacheprovider"]
     pytest += ["-k", args.filter] if args.filter else []

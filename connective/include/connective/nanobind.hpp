@@ -1,3 +1,6 @@
+// DO NOT EDIT: this file belongs to connective, and a copy in your project is replaced by it.
+// To update it: `pip install -U connective && cnv upgrade`. To undo local edits: `cnv sync --force`.
+
 #pragma once
 
 // connective/nanobind.hpp: the nanobind backend of connective/dispatch.hpp.

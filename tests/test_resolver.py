@@ -14,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from connective.deps import CMAKE_DIR
-from connective.lock import Lock, LockEntry, read_lock, write_lock
+from connective.config import load_config
+from connective.deps import CMAKE_DIR, declared_settings, load_dependencies
+from connective.lock import Lock, LockEntry, declared_fingerprint, read_lock, write_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CMAKE = shutil.which("cmake")
@@ -742,3 +743,19 @@ def test_vendored_resolver_fetches_without_python(project: Project) -> None:
                     "-DCONNECTIVE_DEPS_PYTHON=/nonexistent/python", "--log-level=VERBOSE", env={"PYTHONPATH": ""})
     assert "deps: fetchlib 1.0.0 (fetch)" in out.stdout  # the tag of the lock, not the newest
     assert "no connective_deps_record target" in out.stdout
+
+
+def test_a_build_without_python_warns_about_a_stale_lock(project: Project) -> None:
+    repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
+    # brackets, semicolons and a backslash: CMake lists must not split them differently from Python
+    project.write(fetch_toml(repo) + '\n# [not a table]; "x\\\\"\n', FETCHLIB)
+    settings = project.src / "connective.toml"
+    deps = load_dependencies(load_config(project.src))
+    write_lock(project.src / "connective.lock", Lock(
+        {"fetchlib": LockEntry("v1.0.0", "fetch")}, declared_settings(deps),
+        declared=declared_fingerprint(project.src)))
+    assert "changed after connective.lock" not in project.configure("-DCONNECTIVE_DEPS_PYTHON=/none").stderr
+    settings.write_text(settings.read_text().replace("\n", "\r\n") + "# a comment\n")
+    assert "changed after connective.lock" not in project.configure("-DCONNECTIVE_DEPS_PYTHON=/none").stderr
+    settings.write_text(settings.read_text() + '\n[deps.other]\ntargets = ["a::b"]\n')
+    assert "changed after connective.lock" in project.configure("-DCONNECTIVE_DEPS_PYTHON=/none").stderr

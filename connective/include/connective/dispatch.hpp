@@ -1,3 +1,6 @@
+// DO NOT EDIT: this file belongs to connective, and a copy in your project is replaced by it.
+// To update it: `pip install -U connective && cnv upgrade`. To undo local edits: `cnv sync --force`.
+
 #pragma once
 
 // connective/dispatch.hpp: one Python name for a function that works on several kinds of data.

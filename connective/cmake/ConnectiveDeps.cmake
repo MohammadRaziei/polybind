@@ -1,3 +1,6 @@
+# DO NOT EDIT: this file belongs to connective, and a copy in your project is replaced by it.
+# To update it: `pip install -U connective && cnv upgrade`. To undo local edits: `cnv sync --force`.
+#
 # Native dependencies of a hybrid C++/Python project: where they come from and which tag was tested (spec.md, sections 5 and 9).
 #
 #   include("<output of `python -m connective cmake-dir`>/ConnectiveDeps.cmake")
@@ -252,6 +255,56 @@ endfunction()
 # With no Python, or no connective that knows the recorded settings, they are read from connective.lock, so a build with a
 # vendored ConnectiveDeps.cmake needs neither (the fetch and system providers never did). JSON <file>: read the output of
 # `connective deps export` from a file instead. In both cases `connective_deps_record_target()` adds nothing.
+# Warn when the dependency tables of the settings changed after connective.lock recorded them. A build from the lock
+# cannot read TOML, so it compares the text the same way connective.lock.declared_fingerprint() hashed it.
+function(_connective_deps_check_fresh root)
+    file(READ "${root}/connective.lock" _lock)
+    if(NOT _lock MATCHES "\ndeclared = \"([0-9a-f]+)\"")
+        return()
+    endif()
+    set(_recorded "${CMAKE_MATCH_1}")
+    set(_owner "pyproject.toml")
+    if(_lock MATCHES "\nsettings = \"([a-z.]+)\"")
+        set(_owner "${CMAKE_MATCH_1}")
+    endif()
+    if(NOT EXISTS "${root}/${_owner}")
+        return()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${root}/${_owner}")
+    file(READ "${root}/${_owner}" _text)
+    string(ASCII 1 _semi)
+    string(ASCII 2 _open)
+    string(ASCII 3 _close)
+    string(REGEX REPLACE "[ \t\r]" "" _text "${_text}")
+    string(REPLACE ";" "${_semi}" _text "${_text}")
+    string(REPLACE "[" "${_open}" _text "${_text}")
+    string(REPLACE "]" "${_close}" _text "${_text}")
+    string(REPLACE "\\" "/" _lines "${_text}")  # a trailing backslash would join list items
+    string(REPLACE "\n" ";" _lines "${_lines}")
+    string(REPLACE "\\" "/" _text "${_text}")
+    set(_kept "")
+    set(_inside FALSE)
+    foreach(_line IN LISTS _lines)
+        if(_line MATCHES "^${_open}")
+            set(_inside FALSE)
+            if(_line MATCHES "^${_open}(tool\\.connective\\.)?deps(\\.|${_close})")
+                set(_inside TRUE)
+            endif()
+        endif()
+        if(_inside AND NOT _line STREQUAL "" AND NOT _line MATCHES "^#")
+            string(APPEND _kept "${_line}\n")
+        endif()
+    endforeach()
+    string(REPLACE "${_semi}" ";" _kept "${_kept}")
+    string(REPLACE "${_open}" "[" _kept "${_kept}")
+    string(REPLACE "${_close}" "]" _kept "${_kept}")
+    string(SHA256 _now "${_kept}")
+    if(NOT _now STREQUAL _recorded)
+        message(WARNING "deps: the dependencies in ${_owner} changed after connective.lock was written; "
+                        "this build uses the lock. Run `connective sync`.")
+    endif()
+endfunction()
+
 function(connective_deps_load)
     cmake_parse_arguments(PARSE_ARGV 0 _a "" "ROOT;JSON" "")
     if(NOT _a_ROOT)
@@ -290,6 +343,7 @@ function(connective_deps_load)
             message(FATAL_ERROR "deps: connective is not available and ${_a_ROOT}/connective.lock does not exist")
         endif()
         _connective_deps_lock_json("${_a_ROOT}/connective.lock" _json)
+        _connective_deps_check_fresh("${_a_ROOT}")
         if(_py STREQUAL "")
             message(STATUS "deps: no Python interpreter found, using connective.lock")
         else()

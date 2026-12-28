@@ -1,12 +1,20 @@
 # Changelog
 
-All notable changes to polybind. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
+All notable changes to connective (formerly polybind). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 version numbers follow [Semantic Versioning](https://semver.org/) (while the major version is 0, a minor release may change
 the settings files).
 
 ## [Unreleased]
 
 ## [0.15.0]
+
+- The vendored files and `connective.lock` start with a note not to edit them and the command to use instead.
+
+### Fixed
+
+- A build without Python warns when the dependencies changed after `connective.lock` was written (run `connective sync`,
+  then `connective upgrade` in projects with a vendored copy).
+- `test --dry-run` no longer reports "passed"; a python `test-command` runs outside the sources, as in cibuildwheel.
 
 ### Changed
 

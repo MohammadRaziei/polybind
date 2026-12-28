@@ -19,6 +19,7 @@ from connective.lock import (
     Lock,
     LockEntry,
     check_owner,
+    declared_fingerprint,
     read_lock,
     tag_to_version,
     write_lock,
@@ -112,6 +113,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         changed = True
     if changed and not args.dry_run:
         lock.settings = declared_settings(deps)
+        lock.declared = declared_fingerprint(path.parent, lock.owner)
         write_lock(path, lock)
         print(f"{LOCK_FILE} updated. Nothing was built: configure and test before you commit it.")
     return 0

@@ -175,3 +175,9 @@ def test_cmake_reads_the_lock_without_connective(tmp_path: Path, toml: str) -> N
     out = subprocess.run([cmake, "-P", str(script)], capture_output=True, text=True, check=True)
     expected = export(load_dependencies(load_config(root)), Lock())
     assert json.loads(out.stderr) == expected
+
+
+def test_every_file_that_is_copied_says_not_to_edit_it() -> None:
+    package = Path(vendor.__file__).parent
+    files = [*package.glob("cmake/*.cmake"), *package.glob("include/connective/*.hpp")]
+    assert files and all("DO NOT EDIT" in f.read_text(encoding="utf-8").splitlines()[0] for f in files)
