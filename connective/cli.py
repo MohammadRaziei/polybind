@@ -72,8 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="connective",
-        description="Helper for hybrid C++/Python projects: one version for the whole project,\n"
-        "native dependencies, and a generator for type-dispatching Python classes.",
+        description="Reproducible C++ dependencies and builds, no server of our own.",
         formatter_class=functools.partial(
             argparse.RawDescriptionHelpFormatter, max_help_position=24
         ),

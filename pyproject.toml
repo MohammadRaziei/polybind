@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "connective"
 version = "0.15.0"
-description = "Helper for hybrid C++/Python projects: one project version, native dependencies, and type-dispatching Python classes from .pyi stubs"
+description = "Reproducible C++ dependencies and builds, no server of our own."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
