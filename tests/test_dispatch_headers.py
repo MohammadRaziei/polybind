@@ -163,7 +163,7 @@ def _build(root: Path, setup: str, *flags: str) -> Path:
     generator = ["-G", "Ninja"] if shutil.which("ninja") and sys.platform != "win32" else []
     out = _cmake("-S", src, "-B", root / "build", "-DCMAKE_BUILD_TYPE=Release", f"-DPython_EXECUTABLE={sys.executable}", *generator, *flags)
     assert out.returncode == 0, out.stdout + out.stderr
-    out = _cmake("--build", root / "build", "--config", "Release")
+    out = _cmake("--build", root / "build", "--config", "Release", "--parallel", str(os.cpu_count() or 1))
     assert out.returncode == 0, out.stdout + out.stderr
     modules = [p for p in (root / "build").rglob("dispatch_module*") if p.suffix in {".so", ".pyd", ".dylib"}]
     assert modules, "the module was not built"

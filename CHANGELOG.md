@@ -6,9 +6,15 @@ the settings files).
 
 ## [Unreleased]
 
-### Fixed
+## [0.13.1] - 2026-12-28
+
+### Security
 
 - The fetch provider checks the commit recorded in `polybind.lock` before the dependency's CMake code runs, not after.
+  A moved tag could run its code before the build stopped. Projects with a vendored copy: run `polybind upgrade`.
+
+### Fixed
+
 - The "no tag" message of a pinned build says how to make the first lock entry.
 - Windows: redirected output of the CLI is UTF-8 (`wrap` failed on cp1252).
 - Windows with Python 3.9: `polybind vendor DIR` saves its settings for a relative `DIR` that does not exist yet.
