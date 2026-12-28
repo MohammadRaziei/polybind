@@ -43,7 +43,7 @@ def test_render_is_sorted_and_stable() -> None:
     text = render_lock(lock)
     assert text.index("[deps.alpha]") < text.index("[deps.zeta]")
     assert text == render_lock(lock)
-    assert text.startswith("# connective.lock")
+    assert text.startswith("# DO NOT EDIT: connective.lock")
     assert f'commit   = "{COMMIT}"' in text
 
 
