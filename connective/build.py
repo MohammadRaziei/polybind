@@ -8,8 +8,8 @@ Both only run the usual tools and print each command; nothing is generated.
 from __future__ import annotations
 
 import argparse
-import os
 import importlib.metadata
+import os
 import shlex
 import shutil
 import subprocess
@@ -17,8 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from connective.config import load_config
-from connective.config import read_toml
+from connective.config import load_config, read_toml
 from connective.errors import ConnectiveError
 
 PROVIDERS = ("auto", "lock", "python", "uv", "pip", "fetch", "system")

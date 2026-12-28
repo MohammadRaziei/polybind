@@ -56,7 +56,19 @@ def _cmake_dir(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from connective import build, bundle, config, deps, init, repair, ship, sync, vendor, version, wrap
+    from connective import (
+        build,
+        bundle,
+        config,
+        deps,
+        init,
+        repair,
+        ship,
+        sync,
+        vendor,
+        version,
+        wrap,
+    )
 
     parser = argparse.ArgumentParser(
         prog="connective",
