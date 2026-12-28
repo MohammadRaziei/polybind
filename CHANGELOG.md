@@ -15,6 +15,8 @@ the settings files).
 ### Added
 
 - `connective test` and `connective dist`.
+- `-j` / `--jobs` for `build`, `test` and `dist`. Without it nothing runs in parallel unless the
+  environment or the generator says so.
 - `[tool.connective.build]`, `[tool.connective.test]` and `[tool.connective.dist]` settings.
 
 ## [0.14.0]

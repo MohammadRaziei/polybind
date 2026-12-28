@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -117,3 +118,12 @@ def test_a_cmake_file_without_tests_is_skipped_unless_asked_for(tmp_path: Path) 
 def test_wrong_settings_are_refused(tmp_path: Path, text: str) -> None:
     (tmp_path / "connective.toml").write_text(text)
     assert run(tmp_path, "test").returncode == 2
+
+
+def test_jobs_reach_the_build_and_ctest(tmp_path: Path) -> None:
+    cpp(tmp_path)
+    out = run(tmp_path, "test", "cpp", "-j", "3", "--dry-run")
+    assert "--parallel 3" in out.stdout and "-j 3" in out.stdout
+    assert run(tmp_path, "build", "cpp", "-j", "x", "--dry-run").returncode == 2
+    assert f"--parallel {os.cpu_count()}" in run(tmp_path, "build", "cpp", "-j", "0", "--dry-run").stdout
+    assert "--parallel" not in run(tmp_path, "build", "cpp", "--dry-run").stdout

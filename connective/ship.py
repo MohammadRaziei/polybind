@@ -53,7 +53,8 @@ def _python_tests(root: Path) -> Path | None:
 
 
 def _build_args(root: Path, args: argparse.Namespace, **extra: object) -> argparse.Namespace:
-    return argparse.Namespace(root=root, provider=args.provider, define=args.define, dry_run=args.dry_run, **extra)
+    return argparse.Namespace(root=root, provider=args.provider, define=args.define, dry_run=args.dry_run, jobs=args.jobs,
+                              **extra)
 
 
 def _test_cpp(root: Path, args: argparse.Namespace, strict: bool) -> None:
@@ -70,8 +71,9 @@ def _test_cpp(root: Path, args: argparse.Namespace, strict: bool) -> None:
         print("cpp: passed")
         return
     command = ["ctest", "--test-dir", str(directory), "-C", args.config]
+    parallel = ["-j", str(args.jobs)] if args.jobs else []  # tests run in parallel only when asked: they may share files
     if args.dry_run:
-        build._run([*command, "--output-on-failure", *own.get("test-args", [])], True)
+        build._run([*command, *parallel, "--output-on-failure", *own.get("test-args", [])], True)
         return
     if shutil.which("ctest") is None:
         raise ConnectiveError("'ctest' is not on PATH: install CMake")
@@ -88,7 +90,7 @@ def _test_cpp(root: Path, args: argparse.Namespace, strict: bool) -> None:
         args.unmatched.append("cpp")
         print(f"cpp: skipped (nothing matches -k {args.filter})")
         return
-    command += ["--output-on-failure", "--no-tests=error", *own.get("test-args", [])]
+    command += [*parallel, "--output-on-failure", "--no-tests=error", *own.get("test-args", [])]
     if build._run([*command, *args.extra], False):
         raise ConnectiveError("cpp: tests failed")
     print("cpp: passed")
@@ -257,6 +259,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         p = subs.add_parser(name, help=text, description=text.capitalize() + ".")
         p.add_argument("target", nargs="?", choices=TARGETS, help="default: what the project has")
         p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
+        p.add_argument("-j", "--jobs", type=build.job_count, help="parallel jobs for the build and ctest; 0: the number of CPUs")
         p.add_argument("--provider", choices=build.PROVIDERS, help="CONNECTIVE_DEPS_PROVIDER for this build")
         p.add_argument("-D", dest="define", action="append", default=[], metavar="VAR=VALUE", help="a CMake definition")
         p.add_argument("--build-dir", type=Path, help="cpp; default: build")

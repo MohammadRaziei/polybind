@@ -278,7 +278,7 @@ pip install "connective[build]"
 connective build python                   # build the wheel into dist/, then repair it
 ```
 
-`cpp` needs `cmake` on `PATH`; options: `--build-dir`, `--config`, `-D VAR=VALUE`.
+`cpp` needs `cmake` on `PATH`; options: `--build-dir`, `--config`, `-j N` (`0`: the number of CPUs), `-D VAR=VALUE`.
 
 ## Test and dist
 

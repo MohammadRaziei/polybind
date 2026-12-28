@@ -64,6 +64,13 @@ def _defines(args: argparse.Namespace) -> list[str]:
     return provider + args.define
 
 
+def job_count(text: str) -> int:
+    """The value of -j: a number of jobs, or 0 for the number of CPUs."""
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"not a number of jobs: {text}")
+    return int(text) or os.cpu_count() or 1
+
+
 def cmd_cpp(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     if not (root / "CMakeLists.txt").is_file():
@@ -77,7 +84,7 @@ def cmd_cpp(args: argparse.Namespace) -> int:
     steps = [
         ["cmake", "-S", str(root), "-B", build, f"-DCMAKE_BUILD_TYPE={args.config}",
          *own.get("cmake-args", []), *(f"-D{d}" for d in _defines(args))],
-        ["cmake", "--build", build, "--config", args.config, "--parallel"],
+        ["cmake", "--build", build, "--config", args.config, *(["--parallel", str(args.jobs)] if args.jobs else [])],
     ]
     for step in steps:
         if _run(step, args.dry_run):
@@ -101,6 +108,8 @@ def cmd_python(args: argparse.Namespace) -> int:
     if missing and not args.dry_run:
         raise ConnectiveError(f"{', '.join(missing)} not installed: pip install \"connective[build]\"")
     prepare(root, "build", "python", args.dry_run)
+    if args.jobs:  # the backend's CMake build reads it
+        os.environ["CMAKE_BUILD_PARALLEL_LEVEL"] = str(args.jobs)
     outdir = (root / args.outdir).resolve()
     with tempfile.TemporaryDirectory() as temporary:
         command = [sys.executable, "-m", "build", "--wheel", "--outdir", temporary]
@@ -132,6 +141,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     ):
         p = targets.add_parser(name, help=text, description=text)
         p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")
+        p.add_argument("-j", "--jobs", type=job_count, help="parallel jobs; 0: the number of CPUs (default: not set)")
         p.add_argument("--provider", choices=PROVIDERS, help="CONNECTIVE_DEPS_PROVIDER for this build")
         p.add_argument("-D", dest="define", action="append", default=[], metavar="VAR=VALUE", help="a CMake definition")
         p.add_argument("--dry-run", action="store_true", help="print the commands, run nothing")
