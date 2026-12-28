@@ -18,9 +18,8 @@ that never need it (``polybind version`` and the build-time providers).
 
 from __future__ import annotations
 
-import warnings as _warnings
-
 import importlib
+import warnings as _warnings
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
