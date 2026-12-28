@@ -34,7 +34,7 @@ def run_cmake(tmp_path, body, requires='"pip"'):
     script = tmp_path / "run.cmake"
     script.write_text(f'include("{RESOLVER.as_posix()}")\n{body}\n')
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-    env.update(PIP_NO_INDEX="1", UV_OFFLINE="1")
+    env.update(PIP_NO_INDEX="1", UV_OFFLINE="1", UV_CACHE_DIR=str(tmp_path / "uv-cache"))  # nothing from a cache either
     done = subprocess.run([cmake, "-P", str(script)], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
     return done.returncode, done.stdout + done.stderr
 

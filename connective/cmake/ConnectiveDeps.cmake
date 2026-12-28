@@ -1785,8 +1785,9 @@ def from_project():
     toml = load("tomllib", "tomli", "pip._vendor.tomli")
     if toml is None:
         fail("reading pyproject.toml needs Python 3.11+, tomli or pip")
-    with open(args.root + "/pyproject.toml", "rb") as stream:
-        data = toml.load(stream)
+    # loads(), not load(): the tomli of an old pip reads text files, tomllib binary ones
+    with open(args.root + "/pyproject.toml", encoding="utf-8") as stream:
+        data = toml.loads(stream.read())
     project = data.get("project", {})
     extras = {key(k): v for k, v in project.get("optional-dependencies", {}).items()}
     groups = {key(k): v for k, v in data.get("dependency-groups", {}).items()}
@@ -1874,6 +1875,9 @@ function(_connective_setup_run python installed)
     execute_process(COMMAND "${python}" -c "${_CONNECTIVE_SETUP_SCRIPT}" ${_offline} ${ARGN}
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(NOT _result EQUAL 0)
+        if(NOT _output MATCHES "could not install:")
+            message(FATAL_ERROR "the Python requirements could not be checked for ${python}\n${_output}")
+        endif()
         message(FATAL_ERROR "the Python requirements could not be installed into ${python}\n${_output}\n"
             "An interpreter that the system manages refuses this (PEP 668). Use a virtual environment:\n"
             "  python3 -m venv .venv && . .venv/bin/activate\n"
