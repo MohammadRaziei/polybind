@@ -259,6 +259,8 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
         own.under(f"{prefix}vendor", lines)
     if deps and not config.get("deps") and f"# [{prefix}deps.mylib]" not in own.text:
         own.append(_DEPS_TEMPLATE.format(mark=_MARK, p=prefix))
+    if f"# [{prefix}test]" not in own.text and not config.get("test"):
+        own.append(f'# [{prefix}test]\n# targets = ["cpp", "python"]   # default: whatever tests the project has')
 
     changes = {}
     for path, document in [(pyproject, doc), *([(dotfile, own)] if own is not doc else [])]:

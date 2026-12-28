@@ -1,13 +1,14 @@
 """
 connective.build
 ~~~~~~~~~~~~~~
-``connective build cpp`` runs cmake (configure, build) and ctest; ``connective build python`` builds the wheel and repairs it.
+``connective build cpp`` runs cmake (configure, build); ``connective build python`` builds the wheel and repairs it.
 Both only run the usual tools and print each command; nothing is generated.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import importlib.metadata
 import shlex
 import shutil
@@ -16,6 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from connective.config import load_config
 from connective.config import read_toml
 from connective.errors import ConnectiveError
 
@@ -36,6 +38,28 @@ def _run(command: list[str], dry_run: bool, cwd: Path | None = None) -> int:
     return 0 if dry_run else subprocess.run(command, check=False, cwd=cwd).returncode
 
 
+def settings(root: Path, section: str, target: str = "") -> dict:
+    """[<section>] or [<section>.<target>] of the project's settings."""
+    body = load_config(root).data.get(section, {})
+    return body.get(target, {}) if target else body
+
+
+def shell(command: str, root: Path, dry_run: bool) -> None:
+    """A hook from the settings, run by the shell in the project directory, like cibuildwheel does."""
+    command = command.replace("{project}", str(root))
+    print("+ " + command, flush=True)
+    if not dry_run and subprocess.run(command, shell=True, check=False, cwd=root).returncode:
+        raise ConnectiveError(f"command failed: {command}")
+
+
+def prepare(root: Path, section: str, target: str, dry_run: bool) -> None:
+    """Set the environment of the step and run its before-<section> hook."""
+    os.environ.update(settings(root, section).get("environment", {}))
+    hook = settings(root, section, target).get(f"before-{section}")
+    if hook:
+        shell(hook, root, dry_run)
+
+
 def _defines(args: argparse.Namespace) -> list[str]:
     provider = [f"CONNECTIVE_DEPS_PROVIDER={args.provider}"] if args.provider else []
     return provider + args.define
@@ -45,17 +69,17 @@ def cmd_cpp(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     if not (root / "CMakeLists.txt").is_file():
         raise ConnectiveError(f"{root}: no CMakeLists.txt")
-    for tool in ("cmake",) if args.no_test else ("cmake", "ctest"):
-        if not args.dry_run and shutil.which(tool) is None:
-            raise ConnectiveError(f"'{tool}' is not on PATH: install CMake")
-    build = str((root / args.build_dir).resolve())
+    if not args.dry_run and shutil.which("cmake") is None:
+        raise ConnectiveError("'cmake' is not on PATH: install CMake")
+    prepare(root, "build", "cpp", args.dry_run)
+    own = settings(root, "build", "cpp")
+    args.config = args.config or own.get("config", "Release")
+    build = str((root / (args.build_dir or own.get("build-dir", "build"))).resolve())
     steps = [
         ["cmake", "-S", str(root), "-B", build, f"-DCMAKE_BUILD_TYPE={args.config}",
-         *(f"-D{d}" for d in _defines(args))],
+         *own.get("cmake-args", []), *(f"-D{d}" for d in _defines(args))],
         ["cmake", "--build", build, "--config", args.config, "--parallel"],
     ]
-    if not args.no_test:
-        steps.append(["ctest", "--test-dir", build, "-C", args.config, "--output-on-failure"])
     for step in steps:
         if _run(step, args.dry_run):
             return 1
@@ -77,6 +101,7 @@ def cmd_python(args: argparse.Namespace) -> int:
     missing = [name for name in needed if not installed(name)]
     if missing and not args.dry_run:
         raise ConnectiveError(f"{', '.join(missing)} not installed: pip install \"connective[build]\"")
+    prepare(root, "build", "python", args.dry_run)
     outdir = (root / args.outdir).resolve()
     with tempfile.TemporaryDirectory() as temporary:
         command = [sys.executable, "-m", "build", "--wheel", "--outdir", temporary]
@@ -103,7 +128,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     parser = subs.add_parser("build", help="build the C++ project or the wheel", description="Build the project.")
     targets = parser.add_subparsers(dest="target", metavar="TARGET", required=True)
     for name, func, text in (
-        ("cpp", cmd_cpp, "cmake configure and build, then ctest"),
+        ("cpp", cmd_cpp, "cmake configure and build"),
         ("python", cmd_python, "build the wheel, then repair it"),
     ):
         p = targets.add_parser(name, help=text, description=text)
@@ -113,9 +138,9 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         p.add_argument("--dry-run", action="store_true", help="print the commands, run nothing")
         p.set_defaults(func=func)
         if name == "cpp":
-            p.add_argument("--build-dir", type=Path, default=Path("build"), help="default: build")
-            p.add_argument("--config", default="Release", help="build type (default: Release)")
-            p.add_argument("--no-test", action="store_true", help="do not run ctest")
+            p.add_argument("--build-dir", type=Path, default=None, help="default: build")
+            p.add_argument("--config", default=None, help="build type (default: Release)")
+            p.add_argument("--no-test", action="store_true", help="deprecated, no effect: build does not test")
         else:
             p.add_argument("--outdir", type=Path, default=Path("dist"), help="default: dist")
             p.add_argument("--no-repair", action="store_true", help="keep the wheel as built")

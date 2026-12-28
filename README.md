@@ -271,14 +271,62 @@ repair-wheel-command = "connective repair -w {dest_dir} {wheel}"
 ## Build
 
 ```bash
-connective build cpp                      # cmake configure and build, then ctest
+connective build cpp                      # cmake configure and build
 connective build cpp --provider lock      # with CONNECTIVE_DEPS_PROVIDER=lock
 connective build cpp --dry-run            # print the real commands
 pip install "connective[build]"
 connective build python                   # build the wheel into dist/, then repair it
 ```
 
-`cpp` needs `cmake` and `ctest` on `PATH`; options: `--build-dir`, `--config`, `--no-test`, `-D VAR=VALUE`.
+`cpp` needs `cmake` on `PATH`; options: `--build-dir`, `--config`, `-D VAR=VALUE`.
+
+## Test and dist
+
+```bash
+connective test                           # ctest, and pytest against the installed wheel
+connective test cpp -k parser -- -j4      # arguments after -- go to ctest or pytest
+connective dist                           # build, test, pack into dist/
+connective dist cpp --dist-format zip
+```
+
+`dist` packs the wheel that was tested, and for C++ what the `install()` rules install. The C++ archive is not repaired:
+shared libraries it depends on are not copied into it.
+
+```toml
+[tool.connective.dist]
+needs = ["test"]        # written out: a project without tests is an error
+dir = "dist"
+
+[tool.connective.dist.cpp]
+dist-format = "tar.gz"
+
+[tool.connective.dist.python]
+sdist = true            # the sdist itself is not tested
+```
+
+Hooks and arguments, all optional (names as in cibuildwheel):
+
+```toml
+[tool.connective.build]
+environment = { OMP_NUM_THREADS = "1" }
+
+[tool.connective.build.cpp]
+before-build = "python scripts/gen.py"
+build-dir = "build"
+config = "Release"
+cmake-args = ["-DBUILD_TESTING=ON"]
+
+[tool.connective.test.cpp]
+test-args = ["-j4"]                  # or test-command, which replaces ctest
+
+[tool.connective.test.python]
+before-test = "echo ready"
+test-requires = ["numpy"]
+test-command = "pytest {project}/tests"
+```
+
+`test-command`, `test-requires` and `test-extras` of `[tool.cibuildwheel]` are used unless set here. Hooks and commands
+run in a shell, so their syntax differs between Windows and Linux. There are no per-platform tables yet.
 `python` takes `--outdir`, `--no-repair` and `--no-isolation`; `--provider` and `-D` need scikit-build-core.
 Nothing is generated: your `CMakeLists.txt` and build backend stay in charge.
 
@@ -407,7 +455,8 @@ regex = '(?m)^version = "(?P<version>[^"]*)"'
 | `config` | effective settings and their sources |
 | `sync`, `upgrade` | keep the vendored copy and the lock up to date |
 | `vendor` | vendor a copy and save it in the settings |
-| `build cpp`, `build python` | build and test with CMake; build and repair the wheel |
+| `build cpp`, `build python` | build with CMake; build and repair the wheel |
+| `test`, `dist` | build and test; build, test and pack |
 | `repair`, `bundle` | repair a wheel; report what it carries |
 | `cmake-dir` | directory of the CMake modules |
 | `wrap` | one Python class per template group |

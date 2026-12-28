@@ -52,6 +52,9 @@ SCHEMA: dict[str, set[str] | None] = {
     "deps": None,
     "optional-deps": None,
     "vendor": {"path", "deps"},
+    "dist": None,
+    "build": None,
+    "test": None,
 }
 
 
@@ -128,6 +131,56 @@ def _validate_sync(value: Any, origin: str) -> None:
             raise ConfigError(f"{where}: 'regex' needs the named group (?P<version>...) around the version")
 
 
+def _validate_dist(body: dict[str, Any], origin: str) -> None:
+    allowed = {"needs": None, "dir": None, "cpp": "dist-format", "python": "sdist"}
+    for key, value in body.items():
+        if key not in allowed:
+            raise unknown_key("key", f"dist.{key}", {f"dist.{k}" for k in allowed}, origin)
+        inner = allowed[key]
+        if inner and (not isinstance(value, dict) or set(value) - {inner}):
+            raise ConfigError(f"{origin}: dist.{key} must be a table with only '{inner}'")
+    needs = body.get("needs", [])
+    if not isinstance(needs, list) or any(n not in ("build", "test") for n in needs):
+        raise ConfigError(f"{origin}: dist.needs may list only 'build' and 'test'")
+    if not isinstance(body.get("dir", ""), str):
+        raise ConfigError(f"{origin}: dist.dir must be a string")
+    if body.get("cpp", {}).get("dist-format", "zip") not in ("zip", "tar.gz"):
+        raise ConfigError(f"{origin}: dist.cpp.dist-format must be 'zip' or 'tar.gz'")
+    if not isinstance(body.get("python", {}).get("sdist", False), bool):
+        raise ConfigError(f"{origin}: dist.python.sdist must be true or false")
+
+
+_TABLES = {
+    "build": {"": {"environment": dict},
+              "cpp": {"before-build": str, "build-dir": str, "config": str, "cmake-args": list},
+              "python": {"before-build": str}},
+    "test": {"": {"environment": dict, "targets": list},
+             "cpp": {"before-test": str, "test-command": str, "test-args": list},
+             "python": {"before-test": str, "test-command": str, "test-args": list, "test-requires": list}},
+}
+
+
+def _validate_steps(section: str, body: dict[str, Any], origin: str) -> None:
+    """[build] and [test]: shared keys, then one table per target."""
+    tables = _TABLES[section]
+    flat = {**{k: v for k, v in body.items() if k not in ("cpp", "python")}}
+    for name, values in (("", flat), ("cpp", body.get("cpp", {})), ("python", body.get("python", {}))):
+        where = f"{section}.{name}" if name else section
+        if not isinstance(values, dict):
+            raise ConfigError(f"{origin}: {where} must be a table")
+        for key, value in values.items():
+            kind = tables[name].get(key)
+            if kind is None:
+                raise unknown_key("key", f"{where}.{key}", {f"{where}.{k}" for k in tables[name]}, origin)
+            items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+            if not isinstance(value, kind) or not all(isinstance(item, str) for item in items):
+                raise ConfigError(f"{origin}: {where}.{key} has the wrong type (strings only)")
+        if "test-command" in values and "test-args" in values:
+            raise ConfigError(f"{origin}: {where}: use test-command or test-args, not both")
+    if not set(body.get("targets", [])) <= {"cpp", "python"}:
+        raise ConfigError(f"{origin}: test.targets may list only 'cpp' and 'python'")
+
+
 def validate(data: dict[str, Any], origin: str) -> None:
     for section, body in data.items():
         if section == "schema":
@@ -138,6 +191,10 @@ def validate(data: dict[str, Any], origin: str) -> None:
             raise unknown_key("section", section, set(SCHEMA) | {"schema"}, origin)
         if not isinstance(body, dict):
             raise ConfigError(f"{origin}: [{section}] must be a table")
+        if section in _TABLES:
+            _validate_steps(section, body, origin)
+        if section == "dist":
+            _validate_dist(body, origin)
         allowed = SCHEMA[section]
         if allowed is None:
             continue

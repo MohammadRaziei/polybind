@@ -56,7 +56,7 @@ def _cmake_dir(_args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from connective import build, bundle, config, deps, init, repair, sync, vendor, version, wrap
+    from connective import build, bundle, config, deps, init, repair, ship, sync, vendor, version, wrap
 
     parser = argparse.ArgumentParser(
         prog="connective",
@@ -83,6 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     vendor.add_parser(subs)
     sync.add_parser(subs)
     build.add_parser(subs)
+    ship.add_parser(subs)
     repair.add_parser(subs)
     return parser
 
@@ -124,7 +125,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_usage(sys.stderr)
         print(f"connective: error: {problem}", file=sys.stderr)
         return 2
+    extra: list[str] = []
+    if argv[0] == "test" and "--" in argv:  # the rest goes to ctest or pytest as it is
+        cut = argv.index("--")
+        argv, extra = argv[:cut], argv[cut + 1:]
     args = parser.parse_args(argv)
+    if extra:
+        args.extra = extra
     try:
         return int(args.func(args))
     except ConnectiveError as exc:

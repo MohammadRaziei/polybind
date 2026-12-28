@@ -16,7 +16,7 @@ def run(cwd: Path, *args: object) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
-def test_cpp_configures_builds_and_tests(tmp_path: Path) -> None:
+def test_cpp_configures_and_builds_but_does_not_test(tmp_path: Path) -> None:
     lists = ('cmake_minimum_required(VERSION 3.20)\nproject(x NONE)\nenable_testing()\n'
              'add_test(NAME t COMMAND "${CMAKE_COMMAND}" -E ${WHAT})\n')
     (tmp_path / "CMakeLists.txt").write_text(lists)
@@ -24,8 +24,8 @@ def test_cpp_configures_builds_and_tests(tmp_path: Path) -> None:
     assert not (tmp_path / "build").exists()
     out = run(tmp_path, "cpp", "-DWHAT=true", "--provider", "lock")
     assert out.returncode == 0, out.stdout + out.stderr
-    assert "-DCONNECTIVE_DEPS_PROVIDER=lock" in out.stdout and "ctest" in out.stdout
-    assert run(tmp_path, "cpp", "-DWHAT=false").returncode == 1
+    assert "-DCONNECTIVE_DEPS_PROVIDER=lock" in out.stdout and "ctest" not in out.stdout
+    assert run(tmp_path, "cpp", "-DWHAT=false").returncode == 0
 
 
 def test_python_refuses_defines_for_another_backend(tmp_path: Path) -> None:

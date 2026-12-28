@@ -6,6 +6,17 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.15.0]
+
+### Changed
+
+- **Breaking:** `connective build cpp` no longer runs `ctest`; use `connective test cpp`.
+
+### Added
+
+- `connective test` and `connective dist`.
+- `[tool.connective.build]`, `[tool.connective.test]` and `[tool.connective.dist]` settings.
+
 ## [0.14.0]
 
 ### Changed

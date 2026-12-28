@@ -1,6 +1,6 @@
 # connective specification
 
-Status: living document, describes 0.14.0. This document is the contract the code is written against. When code and spec disagree, one of them is a bug and the disagreement is fixed on the spot, in the spec or in the code.
+Status: living document, describes 0.15.0. This document is the contract the code is written against. When code and spec disagree, one of them is a bug and the disagreement is fixed on the spot, in the spec or in the code.
 
 Every rule carries a tag:
 
