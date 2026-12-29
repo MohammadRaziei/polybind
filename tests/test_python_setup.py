@@ -22,21 +22,21 @@ def python(tmp_path_factory):
     return (directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")).as_posix()
 
 
-def run_cmake(tmp_path, body, requires='"pip"'):
+def run_cmake(tmp_path, body, requires='"pip"', project="", tail=""):
     cmake = shutil.which("cmake")
     if cmake is None:
         pytest.skip("cmake is not installed")
     (tmp_path / "pyproject.toml").write_text(
-        f'[build-system]\nrequires = [{requires}]\n[project]\nname = "p"\nversion = "1"\n'
+        f'[build-system]\nrequires = [{requires}]\n[project]\nname = "p"\nversion = "1"\n{project}\n'
         f'[project.optional-dependencies]\ntest = ["{NOWHERE}"]\nall = ["p[test]"]\n'
-        '[dependency-groups]\nbase = ["pip>=1"]\ndev = [{include-group = "base"}, "pip>=100000"]\n'
+        '[dependency-groups]\nbase = ["pip>=1"]\ndev = [{include-group = "base"}, "pip>=100000"]\n' + tail
     )
     script = tmp_path / "run.cmake"
     script.write_text(f'include("{RESOLVER.as_posix()}")\n{body}\n')
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env.update(PIP_NO_INDEX="1", UV_OFFLINE="1", UV_CACHE_DIR=str(tmp_path / "uv-cache"))  # nothing from a cache either
     done = subprocess.run([cmake, "-P", str(script)], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
-    return done.returncode, done.stdout + done.stderr
+    return done.returncode, " ".join((done.stdout + done.stderr).split())  # CMake wraps long messages
 
 
 def setup(tmp_path, python, extra=""):
@@ -88,3 +88,22 @@ def test_requires_takes_requirements(tmp_path, python):
 def test_nothing_happens_under_pip_install(tmp_path, python):
     code, output = run_cmake(tmp_path, "set(SKBUILD ON)\n" + setup(tmp_path, python, "EXTRAS test"))
     assert code == 0, output
+
+
+@pytest.mark.parametrize(
+    ("toml", "selection"),
+    [
+        ('[tool.connective.deps.x]\nversion-spec = ">=2"\npython.package = "{name}"\n', ""),
+        ('[tool.connective.deps.gui.x]\npython.package = "{name}"\n', "EXTRAS gui"),
+    ],
+)
+def test_the_wheels_of_native_dependencies_are_installed(tmp_path, python, toml, selection):
+    code, output = run_cmake(tmp_path, setup(tmp_path, python, selection), tail=toml.format(name=NOWHERE))
+    assert code != 0
+    assert "could not install: " + NOWHERE in output
+
+
+def test_the_runtime_dependencies_are_installed(tmp_path, python):
+    code, output = run_cmake(tmp_path, setup(tmp_path, python), project=f'dependencies = ["{NOWHERE}"]')
+    assert code != 0
+    assert "could not install: " + NOWHERE in output

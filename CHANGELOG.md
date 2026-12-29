@@ -6,6 +6,11 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.15.1]
+
+- `connective_python_setup()` also installs what the tests import: `[project].dependencies` and the wheels of
+  `[tool.connective.deps]`.
+
 ## [0.15.0]
 
 - `connective_python_setup()` and `connective_python_requires()` in `ConnectiveDeps.cmake`: a development build installs

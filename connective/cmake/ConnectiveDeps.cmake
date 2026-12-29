@@ -1747,7 +1747,8 @@ endfunction()
 # ---- Python requirements of a development build ----------------------------------------------------------------------
 #
 #   connective_python_setup([ROOT <dir>] [PYTHON <exe>] [EXTRAS <name>...] [GROUPS <name>...] [POST_INSTALL <module> [arg...]])
-#       [build-system].requires of <dir>/pyproject.toml, the named extras and the named dependency groups.
+#       [build-system].requires, [project].dependencies and the wheels of [tool.connective.deps] in <dir>/pyproject.toml,
+#       plus the named extras and dependency groups.
 #       POST_INSTALL runs `python -m <module> ...`, only after something was installed.
 #   connective_python_requires(<requirement>... [PYTHON <exe>])
 #       just these (a requirement with a ";" marker belongs in pyproject.toml).
@@ -1792,6 +1793,20 @@ def from_project():
     extras = {key(k): v for k, v in project.get("optional-dependencies", {}).items()}
     groups = {key(k): v for k, v in data.get("dependency-groups", {}).items()}
     out, seen = [], set()
+    # [tool.connective.deps]: an entry is a dependency; a table of tables is a group, installed with the extra of its name
+    plain, grouped = {}, {}
+    for name, entry in data.get("tool", {}).get("connective", {}).get("deps", {}).items():
+        if entry and all(isinstance(v, dict) for k, v in entry.items() if k not in ("python", "fetch", "system")) \
+                and not any(k in entry for k in ("python", "fetch", "system", "version-spec")):
+            grouped[key(name)] = entry
+        else:
+            plain[name] = entry
+
+    def add_native(entries):
+        for entry in entries.values():
+            package = entry.get("python", {}).get("package")
+            if package and (entry.get("runtime", True) or entry.get("buildtime", True)):
+                out.append(package + entry.get("version-spec", ""))
 
     def add(item):
         # an extra that names the project itself ("name[other]") stands for those extras
@@ -1803,12 +1818,13 @@ def from_project():
             out.append(item)
 
     def add_extra(name):
-        if key(name) not in extras:
-            fail("unknown extra '%s' (known: %s)" % (name, ", ".join(extras) or "none"))
+        if key(name) not in extras and key(name) not in grouped:
+            fail("unknown extra '%s' (known: %s)" % (name, ", ".join(sorted({*extras, *grouped})) or "none"))
         if ("extra", key(name)) not in seen:
             seen.add(("extra", key(name)))
-            for item in extras[key(name)]:
+            for item in extras.get(key(name), []):
                 add(item)
+            add_native(grouped.get(key(name), {}))
 
     def add_group(name):
         if key(name) not in groups:
@@ -1821,8 +1837,10 @@ def from_project():
                 else:
                     add_group(item["include-group"])
 
-    for item in data.get("build-system", {}).get("requires", []):
+    # what a build and its tests import: the build requirements, what the package needs to run, the native wheels
+    for item in data.get("build-system", {}).get("requires", []) + project.get("dependencies", []):
         add(item)
+    add_native(plain)
     for name in args.extra:
         add_extra(name)
     for name in args.group:
