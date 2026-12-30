@@ -387,3 +387,8 @@ def test_sparse_arrays_go_out_and_come_back_without_numpy_or_scipy(installed: tu
         assert out[name] == "ValueError", name
     assert out["other_dtype"] == out["other_format"] == "TypeError"
     assert out["no_scipy"] == "ImportError"
+    # good is [[0, 0, 2], [4, 0, 0]]
+    assert out["matvec"] == [6.0, 4.0]
+    assert out["matmat"] == [[10.0, 12.0], [4.0, 8.0]]
+    assert out["bad_length"] == "ValueError"
+    assert out["bad_dtype"] == out["not_a_buffer"] == out["coo_has_none"] == "TypeError"

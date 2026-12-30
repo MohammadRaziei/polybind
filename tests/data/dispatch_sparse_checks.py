@@ -29,7 +29,19 @@ def parts(a):
 good = d.times(csr([2, 0], [0, 1, 2]), 2.0)
 coo = good.tocoo()
 e = d.eye(3)
+def vec(values, code="d"):
+    return memoryview(array.array(code, values))
+
+
+square = vec([1, 2, 3, 4, 5, 6]).cast("B").cast("d", [3, 2])  # by rows: [[1, 2], [3, 4], [5, 6]]
+
 print(json.dumps({
+    "matvec": (good @ vec([1, 2, 3])).tolist(),
+    "matmat": (good @ square).tolist(),
+    "bad_length": outcome(lambda: good @ vec([1, 2])),
+    "bad_dtype": outcome(lambda: good @ vec([1, 2, 3], "f")),
+    "not_a_buffer": outcome(lambda: good @ None),
+    "coo_has_none": outcome(lambda: coo @ vec([1, 2, 3])),
     "good": parts(good),
     "again": parts(d.times(good, 3.0)),
     "eye": parts(e),

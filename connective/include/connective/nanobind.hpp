@@ -32,6 +32,9 @@
 
 #include <cctype>
 #include <cstdint>
+#include <functional>
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include <string>
 #include <type_traits>
@@ -312,6 +315,7 @@ struct sparse_array {
     std::string format;
     std::size_t nrows = 0, ncols = 0, nnz = 0;
     nanobind::object data, indices, indptr, rows, cols;  // those the format does not have are None
+    std::function<nanobind::object(nanobind::handle)> matmul{};  // `@`; empty when the Traits have no matmul
 };
 }  // namespace v1
 
@@ -357,6 +361,10 @@ inline void ensure_sparse_type() {
         .def_prop_ro("shape", [](const sparse_array& a) { return nb::make_tuple(a.nrows, a.ncols); })
         .def_prop_ro("dtype", [](const sparse_array& a) { return a.data.attr("dtype"); })
         .def("tocoo", &sparse_to_coo)
+        .def("__matmul__", [](const sparse_array& a, nb::handle x) {
+            if (!a.matmul) throw nb::type_error("this SparseArray has no @: use .to_scipy()");
+            return a.matmul(x);
+        }, nb::arg("x").none())
         .def("to_scipy", [](const sparse_array& a) {
             nb::object sparse;
             try {
@@ -392,10 +400,45 @@ struct sparse_input {
     index_t indices, indptr;
 };
 
+namespace detail {
+// Traits may have `template <class T> static void matmul(const matrix<T>&, const T* x, std::size_t k, T* y)`
+template <class Traits, class T, class = void>
+struct has_matmul : std::false_type {};
+template <class Traits, class T>
+struct has_matmul<Traits, T,
+                  std::void_t<decltype(Traits::template matmul<T>(std::declval<const typename Traits::template matrix<T>&>(),
+                                                                  std::declval<const T*>(), std::size_t{}, std::declval<T*>()))>>
+    : std::true_type {};
+
+// a @ x with a dense x of one or two dimensions: x is copied by columns, the matrix is not copied
+template <class Traits, class T>
+nanobind::object sparse_matmul(const typename Traits::template matrix<T>& m, nanobind::handle x) {
+    namespace nb = nanobind;
+    nb::object buffer = nb::hasattr(x, "memoryview") ? nb::object(x.attr("memoryview")()) : nb::borrow(x);
+    nb::ndarray<const T, nb::device::cpu> in;
+    if (!nb::try_cast(buffer, in, false) || (in.ndim() != 1 && in.ndim() != 2))
+        throw nb::type_error("@ takes a dense vector or matrix of 1 or 2 dimensions with the dtype of the SparseArray");
+    const std::size_t rows = Traits::rows(m), n = Traits::cols(m);
+    const std::size_t k = in.ndim() == 2 ? in.shape(1) : 1;
+    if (in.shape(0) != n) throw std::invalid_argument("@: the first dimension of x is not the number of columns of the matrix");
+    std::vector<T> by_columns(n * k + 1);  // + 1: data() is not null when empty
+    for (std::size_t j = 0; j < k; ++j)
+        for (std::size_t i = 0; i < n; ++i)
+            by_columns[j * n + i] = in.data()[std::int64_t(i) * in.stride(0) + (in.ndim() == 2 ? std::int64_t(j) * in.stride(1) : 0)];
+    auto* out = new std::vector<T>(rows * k + 1);
+    nb::capsule owner(out, [](void* p) noexcept { delete static_cast<std::vector<T>*>(p); });
+    Traits::template matmul<T>(m, by_columns.data(), k, out->data());
+    const std::size_t shape[2] = {rows, k};
+    const std::int64_t strides[2] = {1, std::int64_t(rows)};
+    return make_array<T>(out->data(), in.ndim(), shape, owner, in.ndim() == 2 ? strides : nullptr);
+}
+}  // namespace detail
+
 // A sparse matrix of the project as a kind (the arguments are read, the results are new values: no _inplace functions):
 //     template <> struct connective::nanobind_backend::kind<My> : connective::sparse_kind<MyTraits, double> {};
 // Traits: `template <class T> matrix`, `index` (the index type), `format` ("csr" or "csc"), and for a matrix m:
-// compress(m), rows(m), cols(m), nnz(m), values(m), indices(m), indptr(m) (pointers into the compressed storage), and
+// compress(m), rows(m), cols(m), nnz(m), values(m), indices(m), indptr(m) (pointers into the compressed storage), optionally
+// matmul<T>(m, x, k, y) (y = m x for x and y of k columns, stored by columns: it gives the SparseArray `@`), and
 // view<T>(rows, cols, nnz, values, indices, indptr) that makes a matrix of an argument.
 template <class Traits, class T>
 struct sparse_kind {
@@ -442,6 +485,8 @@ struct sparse_kind {
         sparse_array a{Traits::format, Traits::rows(*m), Traits::cols(*m), nnz,
                        make_array<T>(values, 1, count, owner), make_array<index>(indices, 1, count, owner),
                        make_array<index>(Traits::indptr(*m), 1, ptrs, owner), nb::none(), nb::none()};
+        if constexpr (detail::has_matmul<Traits, T>::value)
+            a.matmul = [m, owner](nb::handle x) { return detail::sparse_matmul<Traits, T>(*m, x); };
         return nb::cast(std::move(a));
     }
 };

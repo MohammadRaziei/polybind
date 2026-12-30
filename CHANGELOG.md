@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.16.1]
+
+### Added
+
+- `connective.SparseArray` has `@` with a dense vector or matrix when the `Traits` of `sparse_kind` have `matmul`.
+
 ## [0.16.0]
 
 ### Added

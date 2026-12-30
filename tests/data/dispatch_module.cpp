@@ -243,6 +243,15 @@ struct CsrTraits {
     using index = int;
     static constexpr const char* format = "csr";
     template <class T> static void compress(Csr<T>&) {}
+    template <class T>
+    static void matmul(const Csr<T>& m, const T* x, std::size_t k, T* y) {
+        for (std::size_t j = 0; j < k; ++j)
+            for (int i = 0; i < m.rows; ++i) {
+                T sum{};
+                for (int at = m.indptr[i]; at < m.indptr[i + 1]; ++at) sum += m.values[at] * x[j * m.cols + m.indices[at]];
+                y[j * m.rows + i] = sum;
+            }
+    }
     template <class T> static std::size_t rows(const Csr<T>& m) { return std::size_t(m.rows); }
     template <class T> static std::size_t cols(const Csr<T>& m) { return std::size_t(m.cols); }
     template <class T> static std::size_t nnz(const Csr<T>& m) { return m.values.size(); }
