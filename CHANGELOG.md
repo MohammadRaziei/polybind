@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+### Added
+
+- `connective/nanobind.hpp`: `connective::sparse_kind<Traits, T>` and `connective.SparseArray`, a sparse matrix in csr or csc
+  form made of `Array`s (views of the result, no copy), with `.tocoo()` and `.to_scipy()`. A `scipy.sparse` matrix of the same
+  format, dtype and index type is taken as an argument. Neither NumPy nor SciPy is needed unless asked for.
+
 ## [0.15.1]
 
 - `connective_python_setup()` also installs what the tests import: `[project].dependencies` and the wheels of

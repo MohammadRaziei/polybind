@@ -230,8 +230,47 @@ X times(const X& x, int n) {
     return o;
 }
 
+// a sparse matrix in csr form, for connective::sparse_kind
+template <class T>
+struct Csr {
+    int rows = 0, cols = 0;
+    std::vector<T> values;
+    std::vector<int> indices, indptr{0};
+};
+struct CsrTraits {
+    template <class T>
+    using matrix = Csr<T>;
+    using index = int;
+    static constexpr const char* format = "csr";
+    template <class T> static void compress(Csr<T>&) {}
+    template <class T> static std::size_t rows(const Csr<T>& m) { return std::size_t(m.rows); }
+    template <class T> static std::size_t cols(const Csr<T>& m) { return std::size_t(m.cols); }
+    template <class T> static std::size_t nnz(const Csr<T>& m) { return m.values.size(); }
+    template <class T> static T* values(Csr<T>& m) { return m.values.data(); }
+    template <class T> static int* indices(Csr<T>& m) { return m.indices.data(); }
+    template <class T> static int* indptr(Csr<T>& m) { return m.indptr.data(); }
+    template <class T>
+    static Csr<T> view(std::size_t r, std::size_t c, std::size_t n, const T* v, const int* i, const int* p) {
+        return {int(r), int(c), {v, v + n}, {i, i + n}, {p, p + r + 1}};
+    }
+};
+template <>
+struct connective::nanobind_backend::kind<Csr<double>> : connective::sparse_kind<CsrTraits, double> {};
+
 NB_MODULE(dispatch_module, m) {
+
     auto pic = nb::class_<Pic>(m, "Pic").def(nb::init<>()).def_prop_ro("v", [](const Pic& p) { return p.v; });
+    // the identity of size n, and a matrix times a number
+    m.def("eye", [](int n) {
+        Csr<double> e{n, n, std::vector<double>(n, 1.0), {}, {0}};
+        for (int i = 0; i < n; ++i) { e.indices.push_back(i); e.indptr.push_back(i + 1); }
+        return connective::nanobind_backend::kind<Csr<double>>::wrap(std::move(e));
+    });
+    connective::def_dispatch(m, pic, "times", connective::kinds<Csr<double>>{}, [](const auto& x, double k) {
+        auto out = x;
+        for (auto& v : out.values) v *= k;
+        return out;
+    }, "x"_a, "k"_a);
     nb::enum_<mode>(m, "Mode").value("LUMA", mode::luma).value("EACH", mode::each);
 
     // a void lambda, one generic parameter, an int and an enum

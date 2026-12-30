@@ -374,3 +374,16 @@ def test_lint_is_an_error_under_w_error(installed: tuple[Path, dict]) -> None:
 @pytest.mark.native
 def test_lint_off_makes_no_warning(vendored: tuple[Path, dict]) -> None:
     assert vendored[1]["import_warnings"] == []
+
+
+def test_sparse_arrays_go_out_and_come_back_without_numpy_or_scipy(installed: tuple[Path, dict]) -> None:
+    out = _run_checks(installed[0], "dispatch_sparse_checks.py")
+    assert out["good"] == ["csr", [2, 3], 2, [2.0, 4.0], [2, 0], [0, 1, 2]]
+    assert out["again"][3] == [6.0, 12.0]
+    assert out["eye"] == ["csr", [3, 3], 3, [1.0] * 3, [0, 1, 2], [0, 1, 2, 3]]
+    assert out["empty"] == ["csr", [0, 0], 0, [], [], [0]]
+    assert out["coo"] == ["coo", [0, 1], [2, 0], [2.0, 4.0]]
+    for name in ("index_out_of_range", "indptr_not_monotonic", "indptr_short"):
+        assert out[name] == "ValueError", name
+    assert out["other_dtype"] == out["other_format"] == "TypeError"
+    assert out["no_scipy"] == "ImportError"

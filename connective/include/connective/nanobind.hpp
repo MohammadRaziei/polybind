@@ -49,6 +49,10 @@
 //     - connective::class_kind<T>: a class of the project that nanobind binds (a graph, an image) as a kind, in one line.
 
 #include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -299,6 +303,149 @@ struct array_kind {
     static new_ret wrap(matrix&& m) { return make(std::move(m), false); }
 };
 
+// ---- sparse matrices -----------------------------------------------------------------------------------------------------
+// connective's `SparseArray`: a sparse matrix of 2 dimensions in "csr", "csc" or "coo" form, made of 1-D Arrays. For csr and
+// csc it has data, indices and indptr (views of the memory of the result, no copy); for coo (from .tocoo(), a copy of the
+// indices) data, rows and cols. SciPy is imported by .to_scipy() only.
+inline namespace v1 {
+struct sparse_array {
+    std::string format;
+    std::size_t nrows = 0, ncols = 0, nnz = 0;
+    nanobind::object data, indices, indptr, rows, cols;  // those the format does not have are None
+};
+}  // namespace v1
+
+namespace detail {
+inline nanobind::object sparse_to_coo(const sparse_array& a) {
+    namespace nb = nanobind;
+    if (a.format == "coo") return nb::cast(a);
+    auto* major = new std::vector<std::int64_t>();
+    nb::capsule owner(major, [](void* p) noexcept { delete static_cast<std::vector<std::int64_t>*>(p); });
+    major->reserve(a.nnz + 1);  // + 1: data() is not null when there is no entry
+    nb::object indptr = a.indptr.attr("tolist")();
+    const std::size_t n = nb::len(indptr) - 1;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto begin = nb::cast<std::int64_t>(indptr[i]), end = nb::cast<std::int64_t>(indptr[i + 1]);
+        major->insert(major->end(), std::size_t(end - begin), std::int64_t(i));
+    }
+    // the minor indices in int64 too, so that rows and cols have one dtype
+    auto* minor = new std::vector<std::int64_t>();
+    nb::capsule minor_owner(minor, [](void* p) noexcept { delete static_cast<std::vector<std::int64_t>*>(p); });
+    minor->reserve(a.nnz + 1);
+    for (nb::handle j : a.indices.attr("tolist")()) minor->push_back(nb::cast<std::int64_t>(j));
+    const std::size_t shape[1] = {a.nnz};
+    nb::object first = make_array<std::int64_t>(major->data(), 1, shape, owner);
+    nb::object second = make_array<std::int64_t>(minor->data(), 1, shape, minor_owner);
+    sparse_array out{"coo", a.nrows, a.ncols, a.nnz, a.data, nb::none(), nb::none(), first, second};
+    if (a.format == "csc") std::swap(out.rows, out.cols);
+    return nb::cast(std::move(out));
+}
+
+inline void ensure_sparse_type() {
+    namespace nb = nanobind;
+    ensure_array_type();
+    if (nb::type<sparse_array>().is_valid()) return;
+    nb::module_ scope = nb::steal<nb::module_>(PyModule_New("connective"));
+    nb::class_<sparse_array>(scope, "SparseArray")
+        .def_ro("format", &sparse_array::format)
+        .def_ro("nnz", &sparse_array::nnz)
+        .def_ro("data", &sparse_array::data)
+        .def_ro("indices", &sparse_array::indices)
+        .def_ro("indptr", &sparse_array::indptr)
+        .def_ro("rows", &sparse_array::rows)
+        .def_ro("cols", &sparse_array::cols)
+        .def_prop_ro("shape", [](const sparse_array& a) { return nb::make_tuple(a.nrows, a.ncols); })
+        .def_prop_ro("dtype", [](const sparse_array& a) { return a.data.attr("dtype"); })
+        .def("tocoo", &sparse_to_coo)
+        .def("to_scipy", [](const sparse_array& a) {
+            nb::object sparse;
+            try {
+                sparse = nb::module_::import_("scipy.sparse");
+            } catch (const nb::python_error&) {
+                throw nb::import_error("SciPy is not installed, and .to_scipy() needs it. The arrays of the SparseArray do not.");
+            }
+            nb::object shape = nb::make_tuple(a.nrows, a.ncols), data = a.data.attr("memoryview")();
+            if (a.format == "coo") {
+                nb::object ij = nb::make_tuple(a.rows.attr("memoryview")(), a.cols.attr("memoryview")());
+                return nb::object(sparse.attr("coo_matrix")(nb::make_tuple(data, ij), nb::arg("shape") = shape));
+            }
+            nb::object parts = nb::make_tuple(data, a.indices.attr("memoryview")(), a.indptr.attr("memoryview")());
+            return nb::object(sparse.attr(a.format == "csr" ? "csr_matrix" : "csc_matrix")(parts, nb::arg("shape") = shape));
+        })
+        .def("__repr__", [](const sparse_array& a) {
+            return "SparseArray(format='" + a.format + "', shape=(" + std::to_string(a.nrows) + ", " + std::to_string(a.ncols) +
+                   "), nnz=" + std::to_string(a.nnz) + ")";
+        });
+    (void)scope.release();  // as in ensure_array_type
+}
+}  // namespace detail
+
+// A sparse matrix as an argument: a SparseArray, or any object with format, shape, data, indices and indptr (a scipy.sparse
+// matrix). Only the format of the project, its dtype and its index type are taken: nothing is converted.
+template <class T, class I>
+struct sparse_input {
+    using values_t = nanobind::ndarray<const T, nanobind::ndim<1>, nanobind::c_contig, nanobind::device::cpu>;
+    using index_t = nanobind::ndarray<const I, nanobind::ndim<1>, nanobind::c_contig, nanobind::device::cpu>;
+    std::string format;
+    std::size_t nrows = 0, ncols = 0;
+    values_t data;
+    index_t indices, indptr;
+};
+
+// A sparse matrix of the project as a kind (the arguments are read, the results are new values: no _inplace functions):
+//     template <> struct connective::nanobind_backend::kind<My> : connective::sparse_kind<MyTraits, double> {};
+// Traits: `template <class T> matrix`, `index` (the index type), `format` ("csr" or "csc"), and for a matrix m:
+// compress(m), rows(m), cols(m), nnz(m), values(m), indices(m), indptr(m) (pointers into the compressed storage), and
+// view<T>(rows, cols, nnz, values, indices, indptr) that makes a matrix of an argument.
+template <class Traits, class T>
+struct sparse_kind {
+    using matrix = typename Traits::template matrix<T>;
+    using index = typename Traits::index;
+    using const_arg = sparse_input<T, index>;
+    using new_ret = nanobind::object;
+    static constexpr auto new_policy = nanobind::rv_policy::automatic;
+    static constexpr const char* format = Traits::format;
+
+    struct const_holder {
+        matrix m;
+        explicit const_holder(const const_arg& a) : m(make_view(a)) {}
+        const matrix& get() { return m; }
+    };
+
+    static matrix make_view(const const_arg& a) {
+        if (a.format != Traits::format)
+            throw nanobind::type_error((std::string("a sparse matrix in ") + Traits::format + " form is expected").c_str());
+        const bool csr = std::string_view(Traits::format) == "csr";
+        const std::size_t major = csr ? a.nrows : a.ncols, minor = csr ? a.ncols : a.nrows, nnz = a.data.shape(0);
+        const index* ptr = a.indptr.data();
+        const index* ind = a.indices.data();
+        bool ok = a.indices.shape(0) == nnz && a.indptr.shape(0) == major + 1 && ptr[0] == 0 && std::size_t(ptr[major]) == nnz;
+        for (std::size_t i = 0; ok && i < major; ++i) ok = ptr[i] <= ptr[i + 1];
+        for (std::size_t k = 0; ok && k < nnz; ++k) ok = ind[k] >= 0 && std::size_t(ind[k]) < minor;
+        if (!ok) throw std::invalid_argument("the data, indices and indptr do not make a sparse matrix of this shape");
+        return Traits::template view<T>(a.nrows, a.ncols, nnz, a.data.data(), ind, ptr);
+    }
+
+    static new_ret wrap(matrix&& value) {
+        namespace nb = nanobind;
+        detail::ensure_sparse_type();
+        auto* m = new matrix(std::move(value));
+        nb::capsule owner(m, [](void* p) noexcept { delete static_cast<matrix*>(p); });
+        Traits::compress(*m);
+        const std::size_t nnz = Traits::nnz(*m), count[1] = {nnz};
+        const std::size_t ptrs[1] = {(std::string_view(Traits::format) == "csr" ? Traits::rows(*m) : Traits::cols(*m)) + 1};
+        // an empty matrix may have no storage at all, and a null pointer is no array
+        static T no_value{};
+        static index no_index{};
+        T* values = nnz ? Traits::values(*m) : &no_value;
+        index* indices = nnz ? Traits::indices(*m) : &no_index;
+        sparse_array a{Traits::format, Traits::rows(*m), Traits::cols(*m), nnz,
+                       make_array<T>(values, 1, count, owner), make_array<index>(indices, 1, count, owner),
+                       make_array<index>(Traits::indptr(*m), 1, ptrs, owner), nb::none(), nb::none()};
+        return nb::cast(std::move(a));
+    }
+};
+
 // A class of the project that nanobind binds (nanobind::class_<T>) as a kind, in one line:
 //     template <> struct connective::nanobind_backend::kind<my::Graph> : connective::class_kind<my::Graph> {};
 // A function that changes its argument gets the Python object itself and gives it back (so calls chain); one that makes a new
@@ -370,6 +517,37 @@ struct type_caster<connective::strict<T>> {
 
     static handle from_cpp(const connective::strict<T>& v, rv_policy policy, cleanup_list* cleanup) noexcept {
         return Inner::from_cpp(v.value, policy, cleanup);
+    }
+};
+
+template <class T, class I>
+struct type_caster<connective::sparse_input<T, I>> {
+    using Input = connective::sparse_input<T, I>;
+    NB_TYPE_CASTER(Input, const_name("SparseArray"))
+
+    bool from_python(handle src, uint8_t, cleanup_list*) noexcept {
+        try {
+            if (!hasattr(src, "format") || !hasattr(src, "indptr") || !hasattr(src, "indices") || !hasattr(src, "data") ||
+                !hasattr(src, "shape"))
+                return false;
+            object format = src.attr("format");
+            if (!isinstance<str>(format)) return false;
+            const std::string name = nanobind::cast<std::string>(format);
+            if (name != "csr" && name != "csc") return false;
+            value.format = name;
+            object shape = src.attr("shape");
+            value.nrows = nanobind::cast<std::size_t>(shape[0]);
+            value.ncols = nanobind::cast<std::size_t>(shape[1]);
+            auto buffer = [](handle h) {  // an Array gives its memoryview
+                return hasattr(h, "memoryview") ? object(h.attr("memoryview")()) : borrow(h);
+            };
+            return try_cast(buffer(src.attr("data")), value.data, false) &&
+                   try_cast(buffer(src.attr("indices")), value.indices, false) &&
+                   try_cast(buffer(src.attr("indptr")), value.indptr, false);
+        } catch (...) {
+            PyErr_Clear();
+            return false;
+        }
     }
 };
 
