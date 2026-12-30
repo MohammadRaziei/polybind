@@ -40,7 +40,7 @@ def test_adds_everything_and_the_second_run_adds_nothing(tmp_path: Path) -> None
     assert data["build-system"]["requires"][1].startswith("connective>=")
     assert data["project"]["dynamic"] == ["version"]
     assert data["tool"]["dynamic-metadata"] == [{"provider": "connective.metadata"}]
-    assert data["tool"]["connective"] == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["deps", "dispatch", "nanobind"]}}
+    assert data["tool"]["connective"] == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["deps"]}}
     assert data["tool"]["cibuildwheel"]["repair-wheel-command"] == "connective repair -w {dest_dir} {wheel}"
     assert "connective[repair]>=" in data["tool"]["cibuildwheel"]["before-build"]
     assert b"# [tool.connective.deps.mylib]" in first
@@ -117,8 +117,8 @@ def test_without_a_header_the_version_is_not_touched(tmp_path: Path) -> None:
 
 def test_no_deps_and_connective_toml(tmp_path: Path) -> None:
     (tmp_path / "connective.toml").write_text("schema = 1\n")
-    assert _init(_project(tmp_path), "--no-deps") == 0
-    assert read_toml(tmp_path / "connective.toml") == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["dispatch", "nanobind"]}}
+    assert _init(_project(tmp_path), "--vendor", "nanobind") == 0
+    assert read_toml(tmp_path / "connective.toml") == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["nanobind"]}}
     assert "connective" not in read_toml(tmp_path / "pyproject.toml")["tool"]
     assert "deps.mylib" not in (tmp_path / "connective.toml").read_text()
     assert not (tmp_path / "cmake/vendor/connective/ConnectiveDeps.cmake").exists()
@@ -127,7 +127,7 @@ def test_no_deps_and_connective_toml(tmp_path: Path) -> None:
 @pytest.mark.parametrize("static", [True, False])
 def test_without_deps_and_dispatch_only_the_settings_table_is_added(tmp_path: Path, static: bool) -> None:
     pyproject = BUILD + PROJECT + ('version = "4.0.0"\n' if static else "")
-    assert _init(_project(tmp_path, pyproject, header=not static), "--no-deps", "--no-dispatch") == 0
+    assert _init(_project(tmp_path, pyproject, header=not static), "--vendor", "none") == 0
     data = read_toml(tmp_path / "pyproject.toml")
     assert data["tool"]["connective"] == {"schema": 1}
     assert "cibuildwheel" not in data["tool"]
@@ -139,7 +139,7 @@ def test_without_deps_and_dispatch_only_the_settings_table_is_added(tmp_path: Pa
 
 
 def test_without_deps_there_is_no_repair_step(tmp_path: Path) -> None:
-    assert _init(_project(tmp_path), "--no-deps") == 0
+    assert _init(_project(tmp_path), "--vendor", "nanobind") == 0
     assert "cibuildwheel" not in read_toml(tmp_path / "pyproject.toml")["tool"]
 
 
@@ -205,13 +205,13 @@ def test_an_initialised_project_is_left_alone(tmp_path: Path, capsys: pytest.Cap
 
 
 def test_add_missing_follows_the_deps_setting(tmp_path: Path) -> None:
-    assert _init(_project(tmp_path), "--no-deps") == 0
+    assert _init(_project(tmp_path), "--vendor", "nanobind") == 0
     assert _init(tmp_path, "--add-missing") == 0
     assert "deps.mylib" not in (tmp_path / "pyproject.toml").read_text()
 
 
 def test_an_edited_vendored_file_stops_before_anything_is_written(tmp_path: Path) -> None:
-    assert _init(_project(tmp_path)) == 0
+    assert _init(_project(tmp_path), "--vendor", "deps", "dispatch") == 0
     text = _without_template(tmp_path)
     header = tmp_path / "cmake/vendor/connective/dispatch.hpp"
     header.write_text(header.read_text() + "// mine\n")
@@ -226,15 +226,12 @@ def test_an_older_requirement_points_to_upgrade(tmp_path: Path, capsys: pytest.C
     assert read_toml(tmp_path / "pyproject.toml")["build-system"]["requires"][1] == "connective>=0.1"
 
 
-@pytest.mark.parametrize(("backend", "printed"), [('"pybind11>=2.12"', False), ('"pybind11", "nanobind"', True), ('"nanobind"', True)])
-def test_the_dispatch_lines_are_only_for_nanobind(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], backend: str, printed: bool
+@pytest.mark.parametrize(("options", "printed"), [((), False), (("--vendor", "nanobind"), True)])
+def test_the_dispatch_lines_only_when_vendored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...], printed: bool
 ) -> None:
-    build = BUILD.replace('"scikit-build-core"', f'"scikit-build-core", {backend}')
-    assert _init(_project(tmp_path, build + PROJECT)) == 0
-    out = capsys.readouterr().out
-    assert ("connective::connective" in out) is printed
-    assert ("nanobind only" in out) is not printed
+    assert _init(_project(tmp_path), *options) == 0
+    assert ("connective::connective" in capsys.readouterr().out) is printed
 
 
 @pytest.mark.parametrize("runtime", [True, False])
@@ -256,7 +253,7 @@ def _native_tools_missing() -> str | None:
 
 
 @pytest.mark.native
-@pytest.mark.parametrize("options", [(), ("--no-deps",)])
+@pytest.mark.parametrize("options", [("--vendor", "deps", "nanobind"), ("--vendor", "nanobind")])
 def test_the_printed_cmake_lines_build(tmp_path: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]) -> None:
     """Paste what `init` prints into a CMakeLists.txt, as a new user does, and build it."""
     reason = _native_tools_missing()

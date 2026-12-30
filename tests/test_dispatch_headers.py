@@ -81,7 +81,7 @@ def test_the_target_of_the_installed_package_adds_the_include_path(tmp_path: Pat
 
 @needs_cmake
 def test_the_target_of_a_vendored_copy_adds_the_directory_that_holds_connective(tmp_path: Path) -> None:
-    vendor.vendor(tmp_path / "third_party")
+    vendor.vendor(tmp_path / "third_party", ("dispatch", "nanobind"))
     config = (tmp_path / "third_party" / "connective" / "connective-config.cmake").as_posix()
     found = _probe(tmp_path, f'include("{config}")')
     assert Path(found["INCLUDE"]) == (tmp_path / "third_party").resolve()
@@ -94,7 +94,7 @@ def test_connective_lint_off_defines_it_for_whatever_links_the_target(tmp_path: 
     if mode == "installed":
         setup = _find_package_setup()
     else:
-        vendor.vendor(tmp_path / "third_party")
+        vendor.vendor(tmp_path / "third_party", ("dispatch", "nanobind"))
         setup = f'include("{(tmp_path / "third_party" / "connective" / "connective-config.cmake").as_posix()}")'
     assert _probe(tmp_path, setup, "-DCONNECTIVE_LINT=OFF")["DEFINITIONS"] == "CONNECTIVE_LINT=0"
 
@@ -195,7 +195,7 @@ def vendored(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
     if reason:
         pytest.skip(reason)
     root = tmp_path_factory.mktemp("vendored")
-    vendor.vendor(root / "third_party")
+    vendor.vendor(root / "third_party", ("dispatch", "nanobind"))
     config = (root / "third_party" / "connective" / "connective-config.cmake").as_posix()
     module_dir = _build(root, f'include("{config}")', "-DCONNECTIVE_LINT=OFF")
     return module_dir, _run_checks(module_dir)

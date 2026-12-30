@@ -8,10 +8,13 @@ the settings files).
 
 ### Changed
 
-- **Breaking:** `vendor.deps` is gone. `vendor.modules` is required with `vendor.path` and lists what is copied: `"deps"`,
-  `"dispatch"`, `"nanobind"` (which brings `dispatch`). Replace `deps = true` with
-  `modules = ["deps", "dispatch", "nanobind"]` (or fewer), then run `connective sync`, which removes what is no longer listed.
-- `connective init --no-dispatch` no longer vendors the dispatch helpers (before, only their CMake lines were left out).
+- **Breaking:** `vendor.deps` is replaced by `vendor.modules`: `"deps"`, `"dispatch"`, `"nanobind"` (which brings
+  `dispatch`). The default is `["deps"]`, so a project that uses the dispatch helpers must now list them; `connective sync`
+  removes what is not listed.
+- **Breaking:** `connective init --no-deps` and `--no-dispatch` are replaced by `--vendor MODULE...` (default `deps`,
+  `none` for nothing). `init` no longer looks for pybind11.
+- **Breaking:** `connective vendor --deps` is replaced by `--modules MODULE...` (default `deps`).
+- **Breaking:** `connective.vendor.vendor()` takes the modules as its second argument.
 
 ## [0.16.1]
 

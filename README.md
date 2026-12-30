@@ -94,13 +94,15 @@ cmake --build build
 ```bash
 pip install connective
 connective init --dry-run     # show what would change
-connective init               # [--add-missing] [--no-deps] [--no-dispatch] [--root DIR]
+connective init               # [--add-missing] [--vendor MODULE...] [--root DIR]
 ```
+
+`--vendor` takes `deps` (the default), `dispatch`, `nanobind` (which brings `dispatch`) or `none`.
 
 `init` works on a project with a `pyproject.toml`. It adds the build requirement, the `[vendor]` settings, a commented
 dependency template and the cibuildwheel commands, makes a header-only version dynamic, runs `sync` and prints the CMake
 lines to add. For a project that only wants the `version`, `build`, `test` and `dist` commands, use
-`connective init --no-deps --no-dispatch`: it vendors nothing. It only inserts text and never edits CMake files. An initialised project is refused unless you pass
+`connective init --vendor none`: it vendors nothing. It only inserts text and never edits CMake files. An initialised project is refused unless you pass
 `--add-missing`.
 
 Settings live in `connective.toml` or in `[tool.connective]` of `pyproject.toml` (same keys, `schema = 1`). Precedence, lowest
@@ -224,7 +226,7 @@ A build without Python uses what `connective.lock` recorded and cannot tell that
 
 
 ```bash
-connective vendor cmake/vendor --deps     # copy, save the settings, write connective.lock
+connective vendor cmake/vendor            # copy, save the settings, write connective.lock
 ```
 
 This writes the following settings, in `connective.toml` if there is one, else in `pyproject.toml`, else in a new
@@ -233,11 +235,12 @@ This writes the following settings, in `connective.toml` if there is one, else i
 ```toml
 [tool.connective.vendor]                  # [vendor] in connective.toml
 path = "cmake/vendor"
-modules = ["deps", "dispatch", "nanobind"]
+modules = ["deps"]
 ```
 
-`modules` is required and lists what is copied: `deps` is `ConnectiveDeps.cmake`, `dispatch` is `dispatch.hpp` and
-`connective-config.cmake`, `nanobind` is `nanobind.hpp` (and brings `dispatch`). After changing it, run `connective sync`.
+`modules` lists what is copied, and is `["deps"]` when left out: `deps` is `ConnectiveDeps.cmake`, `dispatch` is
+`dispatch.hpp` and `connective-config.cmake`, `nanobind` is `nanobind.hpp` (and brings `dispatch`). Choose others with
+`connective vendor DIR --modules deps nanobind`, or edit the list and run `connective sync`.
 
 `connective.lock` records which file it belongs to; if that file is missing, commands that write the lock refuse to run.
 
@@ -250,7 +253,7 @@ connective upgrade                        # raise the connective requirement, th
 The project includes `cmake/vendor/connective/ConnectiveDeps.cmake` and calls `connective_deps_load()`. Without an importable
 connective, it reads `connective.lock`. Files changed by hand are left alone unless you pass `--force`.
 
-For a copy only, with no settings and no lock: `connective vendor DIR [--deps] --no-save`. A `DIR` outside the project is
+For a copy only, with no settings and no lock: `connective vendor DIR [--modules ...] --no-save`. A `DIR` outside the project is
 never saved. `connective vendor --check DIR` writes nothing.
 
 ## Shipping libraries in wheels

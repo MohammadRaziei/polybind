@@ -751,7 +751,7 @@ def test_vendored_resolver_fetches_without_python(project: Project) -> None:
     (project.src / "connective.lock").write_text(
         'schema = 1\n\n[deps.fetchlib]\ntag = "v1.0.0"\nprovider = "fetch"\n', encoding="utf-8")
     vend = project.root / "vend"
-    subprocess.run([sys.executable, "-m", "connective", "vendor", "--deps", "--root", str(project.src), str(vend)],
+    subprocess.run([sys.executable, "-m", "connective", "vendor", "--root", str(project.src), str(vend)],
                    check=True, env={**os.environ, "PYTHONPATH": str(REPO_ROOT)})
     (project.src / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.21)\nproject(t LANGUAGES NONE)\n"

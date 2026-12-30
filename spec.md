@@ -64,7 +64,7 @@ Non-goals:
 |---|---|---|
 | `connective.toml` | a human | settings and dependencies; keys at top level |
 | `[tool.connective]` in `pyproject.toml` | a human | the same keys, one level down |
-| `connective.lock` | connective only (`deps record`, `deps remove`, `vendor --deps`, `sync`) | the pinned tag and provider per dependency, resolved settings, vendored file hashes; a separate file, never inside `pyproject.toml` **[decided]** |
+| `connective.lock` | connective only (`deps record`, `deps remove`, `vendor`, `sync`) | the pinned tag and provider per dependency, resolved settings, vendored file hashes; a separate file, never inside `pyproject.toml` **[decided]** |
 
 Precedence, later wins, merged key by key: `[tool.connective]` < `connective.toml` < command line.
 
@@ -426,7 +426,7 @@ One parser (`connective/cli.py`); every tool registers itself with `add_parser` 
 | `connective sync` | 16 |
 | `connective upgrade` | 16 |
 | `connective repair` | 16 |
-| `connective vendor DIR [--check] [--deps]` | 15 |
+| `connective vendor DIR [--check] [--modules ...]` | 15 |
 | `connective bundle` | 8 |
 | `connective cmake-dir` | 10 |
 | `connective wrap INPUT.pyi` | was `gen` |
@@ -505,7 +505,7 @@ A C++ library has a template or an overload for each kind of data it handles, an
 
 **CMake.** `connective/cmake/connective-config.cmake` defines `connective::connective` (`INTERFACE IMPORTED GLOBAL`): the include path only, and `CONNECTIVE_LINT=0` when the option is off. It finds the headers next to itself (`../include`, the installed package) or beside it (a vendored copy), so one file serves both. From the installed package: `find_package(connective CONFIG PATHS <connective cmake-dir> NO_DEFAULT_PATH)`, which also works through the resolver of section 10 as a dependency of a project.
 
-**`connective vendor DIR`.** For a build that must not need connective: copies `dispatch.hpp`, `nanobind.hpp` and `connective-config.cmake` to `DIR/connective/` and writes `DIR/connective/VENDORED` (the connective version, then the sha256 of each file). `connective vendor --check DIR` writes nothing; it exits 1 and says why when a file is missing, was edited after the copy (the stamp has another hash), or is whole but not the installed connective's; exit 2 for a directory with no stamp or a damaged one. The project then does `include(DIR/connective/connective-config.cmake)`. With `--deps [--root R]` (R: the project, default cwd) the copy also holds `ConnectiveDeps.cmake`, and the resolved settings of R are written into `R/connective.lock` under `[deps.<name>.settings]` (`connective deps record` writes them too). `connective_deps_load()` runs Python when connective is importable and reads the lock otherwise. The reader accepts only what connective writes: table headers and one `key = <JSON value>` per line. `--check --deps` also exits 1 when the recorded settings differ from the declared ones.
+**`connective vendor DIR`.** For a build that must not need connective: copies the files of the modules (`--modules deps dispatch nanobind`, default `deps`) to `DIR/connective/` and writes `DIR/connective/VENDORED` (the connective version, then the sha256 of each file). `connective vendor --check DIR` writes nothing; it exits 1 and says why when a file is missing, was edited after the copy (the stamp has another hash), or is whole but not the installed connective's; exit 2 for a directory with no stamp or a damaged one. With `dispatch` the project does `include(DIR/connective/connective-config.cmake)`. With `deps` (`--root R`: the project, default cwd) the copy holds `ConnectiveDeps.cmake`, and the resolved settings of R are written into `R/connective.lock` under `[deps.<name>.settings]` (`connective deps record` writes them too). `connective_deps_load()` runs Python when connective is importable and reads the lock otherwise. The reader accepts only what connective writes: table headers and one `key = <JSON value>` per line. `--check` also exits 1 when the recorded settings differ from the declared ones.
 
 **Tests.** `tests/test_vendor.py`; `tests/test_dispatch_headers.py`: the CMake target by configure only (installed, vendored, lint off), and (marked `native`: CMake, a compiler, nanobind and numpy) a toy module `tests/data/dispatch_module.cpp` compiled against the target in both ways and run by `tests/data/dispatch_checks.py` (and, for the arrays without a framework, by `tests/data/dispatch_nonumpy_checks.py` in an interpreter that never imports numpy). Every test was mutation-checked.
 
@@ -523,8 +523,8 @@ path = "cmake/vendor"    # inside the project
 modules = ["deps"]       # deps, dispatch, nanobind
 ```
 
-`modules` is required with `path`: a non-empty list of `deps`, `dispatch`, `nanobind` (`nanobind` brings `dispatch`), naming what
-is copied. `--no-save` is not affected.
+`modules` is a non-empty list of `deps`, `dispatch`, `nanobind` (`nanobind` brings `dispatch`), naming what is copied; without
+it, `["deps"]`.
 
 `connective.lock` gets `[connective] version` and `[vendor.files]`, one `"name" = "sha256:..."` per vendored file. It replaces the
 `VENDORED` stamp; a stamp that is there is read once and removed. `connective vendor DIR` inside the project saves `[vendor] path`
@@ -552,10 +552,10 @@ tests yet, unlike one written by `deps record`. **[done]**
 
 ## 18. `connective init` **[done]**, run on Linux only
 
-`connective init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
+`connective init [--root DIR] [--dry-run] [--vendor MODULE...] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
 
-- `connective>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `modules`: `deps`, `dispatch`, `nanobind`); a commented `[deps.mylib]` template.
-- With `--no-deps` there is no template and no cibuildwheel setting. With `--no-dispatch` as well nothing is vendored and no lock is written: only `[tool.connective]` and the version, and the requirement only when the version is read through connective.
+- `connective>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `modules` from `--vendor`, default `deps`); a commented `[deps.mylib]` template.
+- Without `deps` there is no template and no cibuildwheel setting. With `--vendor none` nothing is vendored and no lock is written: only `[tool.connective]` and the version, and the requirement only when the version is read through connective.
 - Version: only in a header, it becomes dynamic (scikit-build-core or hatchling). Only in `pyproject.toml`: left there. Both and equal: reported. Both and different: an error, nothing is written.
 - With dependencies, cibuildwheel `before-build` and `repair-wheel-command` are added; a table that already has one gets a comment above it.
 - CMake files are not edited.

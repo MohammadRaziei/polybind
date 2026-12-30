@@ -28,6 +28,12 @@ def test_modules(tmp_path: Path, modules: str, names: set[str]) -> None:
     assert sync.check(tmp_path) == []
 
 
+def test_the_default_is_deps(tmp_path: Path) -> None:
+    settings(tmp_path, "")
+    sync.sync(tmp_path)
+    assert copied(tmp_path) == {"ConnectiveDeps.cmake"}
+
+
 def test_files_no_longer_chosen_are_removed(tmp_path: Path) -> None:
     settings(tmp_path, 'modules = ["deps", "nanobind"]')
     sync.sync(tmp_path)
@@ -36,7 +42,7 @@ def test_files_no_longer_chosen_are_removed(tmp_path: Path) -> None:
     assert copied(tmp_path) == {"ConnectiveDeps.cmake"}
 
 
-@pytest.mark.parametrize("lines", ['modules = []', 'modules = ["nope"]', 'modules = "deps"', 'deps = true\nmodules = ["deps"]', ''])
+@pytest.mark.parametrize("lines", ['modules = []', 'modules = ["nope"]', 'modules = "deps"', 'deps = true'])
 def test_bad_modules(tmp_path: Path, lines: str) -> None:
     settings(tmp_path, lines)
     with pytest.raises(ConnectiveError):

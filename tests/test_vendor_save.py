@@ -20,14 +20,14 @@ def run(cwd: Path, *args: object) -> subprocess.CompletedProcess[str]:
 def test_vendor_saves_settings_and_lock(tmp_path: Path, name: str | None, content: str | None) -> None:
     if name:
         (tmp_path / name).write_text(content or "")
-    out = run(tmp_path, "vendor", "cmake/vendor", "--deps")
+    out = run(tmp_path, "vendor", "cmake/vendor")
     assert out.returncode == 0, out.stderr
     settings = tmp_path / (name or "connective.toml")
     text = settings.read_text()
     assert 'path = "cmake/vendor"' in text
     assert read_lock(tmp_path / "connective.lock").owner == settings.name
     assert run(tmp_path, "sync", "--check").returncode == 0
-    assert run(tmp_path, "vendor", "cmake/vendor", "--deps").returncode == 0
+    assert run(tmp_path, "vendor", "cmake/vendor").returncode == 0
     assert settings.read_text() == text
     other = run(tmp_path, "vendor", "elsewhere")
     assert other.returncode != 0

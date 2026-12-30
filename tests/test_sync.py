@@ -48,7 +48,7 @@ def test_a_file_changed_by_hand_is_kept(project):
 
 
 def test_an_old_vendored_copy_is_taken_over(project):
-    vendor.vendor(project / "cmake/vendor")
+    vendor.vendor(project / "cmake/vendor", ("dispatch", "nanobind"))
     sync.sync(project)
     assert not (copy_of(project) / vendor.STAMP).exists()
 

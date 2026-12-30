@@ -32,7 +32,7 @@ def test_the_package_carries_the_headers_and_the_cmake_config() -> None:
 
 
 def test_vendor_copies_the_files_and_writes_a_stamp(tmp_path: Path) -> None:
-    out = _connective("vendor", tmp_path)
+    out = _connective("vendor", tmp_path, "--modules", "nanobind")
     assert out.returncode == 0, out.stderr
     copy = tmp_path / "connective"
     for name in (*HEADERS, "connective-config.cmake"):
@@ -45,22 +45,22 @@ def test_vendor_copies_the_files_and_writes_a_stamp(tmp_path: Path) -> None:
 
 def test_vendor_creates_the_directory_and_can_be_run_again(tmp_path: Path) -> None:
     target = tmp_path / "third_party" / "deep"
-    assert _connective("vendor", target).returncode == 0
+    assert _connective("vendor", target, "--modules", "nanobind").returncode == 0
     (target / "connective" / "dispatch.hpp").write_text("edited", encoding="utf-8")
-    assert _connective("vendor", target).returncode == 0  # overwrites the edit
+    assert _connective("vendor", target, "--modules", "nanobind").returncode == 0  # overwrites the edit
     assert (target / "connective" / "dispatch.hpp").read_text(encoding="utf-8") != "edited"
     assert _connective("vendor", "--check", target).returncode == 0
 
 
 def test_check_accepts_a_fresh_copy(tmp_path: Path) -> None:
-    vendor.vendor(tmp_path)
+    vendor.vendor(tmp_path, ("dispatch", "nanobind"))
     assert vendor.check(tmp_path) == []
     out = _connective("vendor", "--check", tmp_path)
     assert out.returncode == 0 and "up to date" in out.stdout
 
 
 def test_check_finds_a_file_that_was_changed(tmp_path: Path) -> None:
-    vendor.vendor(tmp_path)
+    vendor.vendor(tmp_path, ("dispatch", "nanobind"))
     path = tmp_path / "connective" / "nanobind.hpp"
     path.write_text(path.read_text(encoding="utf-8") + "// local edit\n", encoding="utf-8")
     assert vendor.check(tmp_path) == ["nanobind.hpp: changed since it was copied (the stamp has another hash)"]
@@ -69,14 +69,14 @@ def test_check_finds_a_file_that_was_changed(tmp_path: Path) -> None:
 
 
 def test_check_finds_a_missing_file(tmp_path: Path) -> None:
-    vendor.vendor(tmp_path)
+    vendor.vendor(tmp_path, ("dispatch", "nanobind"))
     (tmp_path / "connective" / "connective-config.cmake").unlink()
     assert vendor.check(tmp_path) == ["connective-config.cmake: missing"]
 
 
 def test_check_finds_a_copy_of_another_connective(tmp_path: Path) -> None:
     # a copy that is whole and untouched, but of a connective whose header was different: its stamp matches its files
-    vendor.vendor(tmp_path)
+    vendor.vendor(tmp_path, ("dispatch", "nanobind"))
     copy = tmp_path / "connective"
     old = b"// an older dispatch.hpp\n"
     (copy / "dispatch.hpp").write_bytes(old)
@@ -94,7 +94,7 @@ def test_check_of_a_directory_that_is_not_a_copy_is_an_error(tmp_path: Path) -> 
 
 
 def test_a_damaged_stamp_is_an_error(tmp_path: Path) -> None:
-    vendor.vendor(tmp_path)
+    vendor.vendor(tmp_path, ("dispatch", "nanobind"))
     (tmp_path / "connective" / "VENDORED").write_text("not a stamp", encoding="utf-8")
     out = _connective("vendor", "--check", tmp_path)
     assert out.returncode == 2 and "not a connective VENDORED stamp" in out.stderr
@@ -111,10 +111,10 @@ def test_vendor_names_a_header_that_is_missing_from_the_install(tmp_path: Path, 
     files = tuple((tmp_path / "nowhere" / n if n == missing else s, n) for s, n in vendor.FILES)
     monkeypatch.setattr(vendor, "FILES", files)
     with pytest.raises(vendor.ConnectiveError, match="missing from the installed connective"):
-        vendor.vendor(tmp_path / "out")
+        vendor.vendor(tmp_path / "out", ("dispatch", "nanobind"))
 
 
-# ---- --deps: the resolver and the settings as JSON, for a configure without Python ----------------------------------
+# ---- module deps: the resolver and the settings as JSON, for a configure without Python ----------------------------------
 
 DEPS_TOML = '[deps.fakelib]\nversion-spec = ">=1,<3"\nfetch.url = "file:///nowhere"\n'
 
@@ -127,7 +127,7 @@ def _project(path: Path, toml: str = DEPS_TOML) -> Path:
 
 def test_vendor_deps_copies_the_resolver_and_writes_the_settings_as_json(tmp_path: Path) -> None:
     root = _project(tmp_path / "proj")
-    out = _connective("vendor", "--deps", "--root", root, tmp_path / "out")
+    out = _connective("vendor", tmp_path / "out", "--modules", "deps", "nanobind", "--root", root)
     assert out.returncode == 0, out.stderr
     copy = tmp_path / "out" / "connective"
     assert (copy / "ConnectiveDeps.cmake").read_bytes() == vendor.RESOLVER[0].read_bytes()
@@ -138,19 +138,19 @@ def test_vendor_deps_copies_the_resolver_and_writes_the_settings_as_json(tmp_pat
 
 
 def test_vendor_without_deps_does_not_copy_the_resolver(tmp_path: Path) -> None:
-    assert _connective("vendor", tmp_path).returncode == 0
+    assert _connective("vendor", tmp_path, "--modules", "nanobind").returncode == 0
     assert not (tmp_path / "connective" / "ConnectiveDeps.cmake").exists()
     assert not (tmp_path / "connective" / "deps.json").exists()
 
 
 def test_check_finds_a_stale_snapshot(tmp_path: Path) -> None:
     root = _project(tmp_path / "proj")
-    vendor.vendor(tmp_path / "out", root)
+    vendor.vendor(tmp_path / "out", ("deps", "dispatch", "nanobind"), root)
     assert vendor.check(tmp_path / "out", root) == []
     (root / "connective.toml").write_text(DEPS_TOML.replace(">=1,<3", ">=2,<3"), encoding="utf-8")
     problems = vendor.check(tmp_path / "out", root)
     assert len(problems) == 1 and problems[0].startswith("connective.lock:")
-    out = _connective("vendor", "--check", "--deps", "--root", root, tmp_path / "out")
+    out = _connective("vendor", "--check", "--root", root, tmp_path / "out")
     assert out.returncode == 1 and "connective.lock" in out.stdout
 
 
@@ -164,7 +164,7 @@ def test_cmake_reads_the_lock_without_connective(tmp_path: Path, toml: str) -> N
     if cmake is None:
         pytest.skip("no cmake")
     root = _project(tmp_path / "proj", toml)
-    vendor.vendor(tmp_path / "out", root)
+    vendor.vendor(tmp_path / "out", ("deps", "dispatch", "nanobind"), root)
     script = tmp_path / "t.cmake"
     script.write_text(
         f'include("{vendor.RESOLVER[0].as_posix()}")\n'
