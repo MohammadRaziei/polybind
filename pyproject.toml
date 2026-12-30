@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connective"
-version = "0.15.1"
+version = "0.15.2"
 description = "Reproducible C++ dependencies and builds, no server of our own."
 readme = "README.md"
 license = { text = "MIT" }

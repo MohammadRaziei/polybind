@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.15.2]
+
 ### Added
 
 - `connective/nanobind.hpp`: `connective::sparse_kind<Traits, T>` and `connective.SparseArray`, a sparse matrix in csr or csc
