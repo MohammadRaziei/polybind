@@ -6,7 +6,14 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.16.0]
+
+### Added
+
 - `fetch.submodules = true` clones the git submodules of a fetched dependency. Run `cnv sync` to update a vendored copy.
+
+### Changed
+
 - `connective init --no-deps` adds no cibuildwheel settings; with `--no-dispatch` too it vendors nothing and adds no
   build requirement unless the version is read through connective.
 
