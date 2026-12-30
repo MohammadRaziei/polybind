@@ -446,6 +446,25 @@ def test_fetch_build_options_and_tag_format(project: Project) -> None:
     assert project.state("fetchlib", "tag") == "rel-2.0.0"
 
 
+@pytest.mark.parametrize("wanted", [False, True])
+def test_fetch_takes_submodules_only_on_request(project: Project, monkeypatch: pytest.MonkeyPatch, wanted: bool) -> None:
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")  # git refuses local submodules by default
+    inner = make_repo(project.root / "inner", "inner", ["v1.0.0"])
+    repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
+    git(repo, "submodule", "add", "-q", inner.as_uri(), "sub")
+    git(repo, "commit", "-q", "-m", "submodule")
+    git(repo, "tag", "-f", "v1.0.0")
+    cml = repo / "CMakeLists.txt"
+    cml.write_text(cml.read_text() + 'if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sub/TAG")\n message(STATUS "has submodule")\n'
+                   'else()\n message(STATUS "no submodule")\nendif()\n')
+    git(repo, "commit", "-q", "-am", "check")
+    git(repo, "tag", "-f", "v1.0.0")
+    extra = "fetch.submodules = true\n" if wanted else ""
+    project.write(fetch_toml(repo, extra), FETCHLIB)
+    out = project.configure("-DCONNECTIVE_DEPS_PIN=OFF")
+    assert ("has submodule" if wanted else "no submodule") in out.stdout
+
+
 def test_fetch_hides_our_module_path_from_the_fetched_project(project: Project) -> None:
     repo = make_repo(project.root / "fetchlib", "fetchlib", ["v1.0.0"])
     (repo / "cmake").mkdir()

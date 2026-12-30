@@ -124,6 +124,25 @@ def test_no_deps_and_connective_toml(tmp_path: Path) -> None:
     assert not (tmp_path / "cmake/vendor/connective/ConnectiveDeps.cmake").exists()
 
 
+@pytest.mark.parametrize("static", [True, False])
+def test_without_deps_and_dispatch_only_the_settings_table_is_added(tmp_path: Path, static: bool) -> None:
+    pyproject = BUILD + PROJECT + ('version = "4.0.0"\n' if static else "")
+    assert _init(_project(tmp_path, pyproject, header=not static), "--no-deps", "--no-dispatch") == 0
+    data = read_toml(tmp_path / "pyproject.toml")
+    assert data["tool"]["connective"] == {"schema": 1}
+    assert "cibuildwheel" not in data["tool"]
+    # a version read from the header needs connective at build time; a static one does not
+    assert any(r.startswith("connective>=") for r in data["build-system"]["requires"]) is not static
+    assert "# [tool.connective" not in (tmp_path / "pyproject.toml").read_text()
+    assert not (tmp_path / "cmake").exists()
+    assert not (tmp_path / "connective.lock").exists()
+
+
+def test_without_deps_there_is_no_repair_step(tmp_path: Path) -> None:
+    assert _init(_project(tmp_path), "--no-deps") == 0
+    assert "cibuildwheel" not in read_toml(tmp_path / "pyproject.toml")["tool"]
+
+
 def test_no_pyproject_is_an_error(tmp_path: Path) -> None:
     assert _init(tmp_path) == 2
 

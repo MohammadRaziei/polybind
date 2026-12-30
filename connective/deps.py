@@ -66,7 +66,7 @@ RENAMED_PYTHON_KEYS = {
     "version-flag": "python.commands.version",
 }
 _INTERPRETER_WORDS = {"python", "python3", "py"}
-FETCH_KEYS = {"url", "tag-format", "build-options"}
+FETCH_KEYS = {"url", "tag-format", "build-options", "submodules"}
 
 
 @dataclass
@@ -85,6 +85,7 @@ class FetchProvider:
     url: str
     tag_format: str
     build_options: dict[str, str]
+    submodules: bool = False
 
 
 @dataclass
@@ -222,7 +223,7 @@ def _parse_fetch(data: object, where: str, origin: str) -> FetchProvider:
     options = t.data.get("build-options", {})
     if not isinstance(options, dict) or not all(isinstance(v, str) for v in options.values()):
         raise t.error("build-options", "must be a table of strings")
-    return FetchProvider(url, tag_format, dict(options))
+    return FetchProvider(url, tag_format, dict(options), t.boolean("submodules", False))
 
 
 def parse_dependency(
@@ -441,6 +442,9 @@ def export(deps: Dependencies, lock: Lock) -> dict[str, Any]:
     for name, dep in deps.deps.items():
         entry = asdict(dep)
         del entry["name"], entry["group"]
+        # written only when set, so that the recorded settings of other projects stay as they are
+        if entry["fetch"] and not entry["fetch"]["submodules"]:
+            del entry["fetch"]["submodules"]
         locked = lock.entries.get(name)
         entry["lock"] = None if locked is None else {
             "tag": locked.tag,

@@ -227,7 +227,7 @@ def _string(value: str) -> str:
     return f"'{value}'" if '"' in value and "'" not in value else json.dumps(value)
 
 
-def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
+def plan(root: Path, deps: bool, dispatch: bool) -> tuple[dict[Path, str], list[str]]:
     """The files to write (path -> new text) and what to tell the user."""
     pyproject = root / PYPROJECT_FILE
     if not pyproject.is_file():
@@ -236,8 +236,13 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
     doc, data, notes = Document(original), _toml(original), []
     requirement = f"connective>={vendor._own_version()}"
 
+    _version(root, doc, data, notes)
+    # connective is needed at build time only for something: a dependency, the dispatch helpers or the version provider
+    needed = deps or dispatch or "connective.metadata" in doc.text or 'source = "connective"' in doc.text
     requires = data.get("build-system", {}).get("requires")
-    if requires is None:
+    if not needed:
+        pass
+    elif requires is None:
         notes.append(f'no [build-system] requires: choose a build backend and add "{requirement}" to it')
     elif old := [item for item in requires if _CONNECTIVE.match(item)]:
         if requirement not in (item.replace(" ", "") for item in old):
@@ -245,8 +250,8 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
     elif not doc.add_item("build-system", "requires", requirement):
         notes.append(f'add "{requirement}" to [build-system] requires')
 
-    _version(root, doc, data, notes)
-    _cibuildwheel(doc, f"connective[repair]>={vendor._own_version()}", notes)
+    if deps:  # `connective repair` is about the libraries of dependencies
+        _cibuildwheel(doc, f"connective[repair]>={vendor._own_version()}", notes)
 
     dotfile = root / CONFIG_FILE
     own = Document(dotfile.read_bytes().decode("utf-8")) if dotfile.is_file() else doc
@@ -254,12 +259,12 @@ def plan(root: Path, deps: bool) -> tuple[dict[Path, str], list[str]]:
     config = load_config(root).data
     if not dotfile.is_file() and "connective" not in data.get("tool", {}):
         own.append("[tool.connective]\nschema = 1")
-    if "path" not in config.get("vendor", {}):
+    if (deps or dispatch) and "path" not in config.get("vendor", {}):
         lines = 'path = "cmake/vendor"' + ("\ndeps = true" if deps else "")
         own.under(f"{prefix}vendor", lines)
     if deps and not config.get("deps") and f"# [{prefix}deps.mylib]" not in own.text:
         own.append(_DEPS_TEMPLATE.format(mark=_MARK, p=prefix))
-    if f"# [{prefix}test]" not in own.text and not config.get("test"):
+    if (deps or dispatch) and f"# [{prefix}test]" not in own.text and not config.get("test"):
         own.append(f'# [{prefix}test]\n# targets = ["cpp", "python"]   # default: whatever tests the project has')
 
     changes = {}
@@ -297,21 +302,25 @@ def cmd_init(args: argparse.Namespace) -> int:
         raise ConnectiveError(f"already initialised (vendor.path = '{path}'): use connective sync or connective upgrade, "
                             "or connective init --add-missing to add what is not there")
     deps = bool(config.get("vendor", "deps", False)) if path is not None else not args.no_deps
-    changes, notes = plan(root, deps)
+    dispatch = not args.no_dispatch
+    pybind11 = dispatch and _pybind11_only(root) if (root / PYPROJECT_FILE).is_file() else False
+    dispatch = dispatch and not pybind11
+    # nothing to vendor: no dependency resolver and no dispatch helpers (--no-deps --no-dispatch)
+    vendored = path is not None or deps or dispatch
+    changes, notes = plan(root, deps, dispatch)
     # before anything is written: a vendored file that was changed by hand stops the whole command
-    target = root / (path or "cmake/vendor") / "connective"
-    sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
+    if vendored:
+        target = root / (path or "cmake/vendor") / "connective"
+        sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
     for file, text in changes.items():
         if not args.dry_run:
             file.write_bytes(text.encode("utf-8"))
         print(f"{'would change' if args.dry_run else 'changed'} {file.name}")
-    if not args.dry_run:
+    if vendored and not args.dry_run:
         print(f"synced {', '.join(sync.sync(root))}")
     for note in notes:
         print(f"note: {note}")
-    dispatch = not args.no_dispatch
-    if dispatch and _pybind11_only(root):
-        dispatch = False
+    if pybind11:
         print("note: the C++ dispatch helpers are for nanobind only; their CMake lines are left out")
     lines = _cmake_lines(path or "cmake/vendor", deps, dispatch)
     if lines:

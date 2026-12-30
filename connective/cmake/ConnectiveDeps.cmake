@@ -730,7 +730,7 @@ function(_connective_deps_provider_fetch name json)
     if(CONNECTIVE_DEPS_OFFLINE)
         set(FETCHCONTENT_FULLY_DISCONNECTED ON)
     endif()
-    # One tag, depth 1, no submodules: no history is downloaded. A commit id cannot be fetched shallow.
+    # One tag, depth 1: no history is downloaded. A commit id cannot be fetched shallow.
     _connective_deps_tag_regex(_tag_regex "${_tag_format}")
     if(_tag MATCHES "${_tag_regex}")
         set(_shallow TRUE)
@@ -750,13 +750,25 @@ function(_connective_deps_provider_fetch name json)
             "endif()\n")
         set(_verify PATCH_COMMAND "${CMAKE_COMMAND}" -P "${_script}")
     endif()
-    FetchContent_Declare(${name}
-        ${_verify}
-        GIT_REPOSITORY "${_url}"
-        GIT_TAG "${_tag}"
-        GIT_SHALLOW ${_shallow}
-        GIT_SUBMODULES ""
-        GIT_PROGRESS FALSE)
+    # Submodules only on request (fetch.submodules). The empty GIT_SUBMODULES that turns them off cannot be passed through a
+    # variable (CMake drops an empty argument), hence two calls.
+    _connective_json_get_default(_submodules OFF "${json}" dependencies ${name} fetch submodules)
+    if(_submodules)
+        FetchContent_Declare(${name}
+            ${_verify}
+            GIT_REPOSITORY "${_url}"
+            GIT_TAG "${_tag}"
+            GIT_SHALLOW ${_shallow}
+            GIT_PROGRESS FALSE)
+    else()
+        FetchContent_Declare(${name}
+            ${_verify}
+            GIT_REPOSITORY "${_url}"
+            GIT_TAG "${_tag}"
+            GIT_SHALLOW ${_shallow}
+            GIT_SUBMODULES ""
+            GIT_PROGRESS FALSE)
+    endif()
     message(STATUS "deps: fetching ${name} ${_tag} (git)")
     # A fetched project often has modules of the same name as ours (Startup, Optimize, ...) and adds its own cmake/ AFTER
     # ours, so `include(Optimize)` in it would silently find OUR file. The entries of CMAKE_MODULE_PATH inside this project's

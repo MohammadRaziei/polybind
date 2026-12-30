@@ -183,7 +183,7 @@ Validation (errors unless said otherwise):
 | `uv` | installs the package with uv into the build tree, never into the user's site-packages |
 | `pip` | the same with pip |
 | `python` | uv when it is found, else pip |
-| `fetch` | `git clone --depth 1` of one tag with FetchContent: no Python, no submodule, no history |
+| `fetch` | `git clone --depth 1` of one tag with FetchContent: no Python, no history; submodules only with `fetch.submodules` |
 | `system` | `find_package()` on the normal search path; never part of `auto` |
 
 A dependency that is already importable (installed in the build tree, in the build environment, in a conda environment) is used without installing. With the pin on, an installed version that is not the recorded one is replaced. The query snippets have no `;` in them: it would split the argument (a CMake list).
@@ -236,6 +236,7 @@ Verified in httpp's source: `python -m httpp --cmake-dir` does not exist; the CM
 | `fetch.url` | none | git url; this is what turns the provider on |
 | `fetch.tag-format` | `"v%s"` | tag name for a version; must contain `%s` |
 | `fetch.build-options` | `{}` | CMake options of the fetched project; string values |
+| `fetch.submodules` | `false` | also clone the git submodules of the fetched project, recursively; recorded in the lock only when `true` |
 
 ### 5.6 Version check
 
@@ -551,8 +552,9 @@ tests yet, unlike one written by `deps record`. **[done]**
 `connective init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
 
 - `connective>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `deps = true`); a commented `[deps.mylib]` template.
+- With `--no-deps` there is no template and no cibuildwheel setting. With `--no-dispatch` as well nothing is vendored and no lock is written: only `[tool.connective]` and the version, and the requirement only when the version is read through connective.
 - Version: only in a header, it becomes dynamic (scikit-build-core or hatchling). Only in `pyproject.toml`: left there. Both and equal: reported. Both and different: an error, nothing is written.
-- cibuildwheel `before-build` and `repair-wheel-command` are always added; a table that already has one gets a comment above it.
+- With dependencies, cibuildwheel `before-build` and `repair-wheel-command` are added; a table that already has one gets a comment above it.
 - CMake files are not edited.
 
 `connective repair` and a wheel without `bundle.json` (section 8), decided by the settings in the current directory: no run-time dependency, repaired silently; one (also in a group), an error; no settings, a warning.

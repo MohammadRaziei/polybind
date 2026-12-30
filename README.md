@@ -99,7 +99,8 @@ connective init               # [--add-missing] [--no-deps] [--no-dispatch] [--r
 
 `init` works on a project with a `pyproject.toml`. It adds the build requirement, the `[vendor]` settings, a commented
 dependency template and the cibuildwheel commands, makes a header-only version dynamic, runs `sync` and prints the CMake
-lines to add. It only inserts text and never edits CMake files. An initialised project is refused unless you pass
+lines to add. For a project that only wants the `version`, `build`, `test` and `dist` commands, use
+`connective init --no-deps --no-dispatch`: it vendors nothing. It only inserts text and never edits CMake files. An initialised project is refused unless you pass
 `--add-missing`.
 
 Settings live in `connective.toml` or in `[tool.connective]` of `pyproject.toml` (same keys, `schema = 1`). Precedence, lowest
@@ -130,7 +131,8 @@ fetch.url    = "https://github.com/mohammadraziei/liburlparser.git"
 
 A `python.*` table turns on the uv and pip providers, `fetch.url` turns on the Git provider, and `system` (plain
 `find_package`) is used only when forced. Other keys: `description`, `find-package`, `optional`, `prefer-provider`,
-`buildtime`, `python.package`, `python.module`, `python.commands.version`, `fetch.tag-format`, `fetch.build-options`.
+`buildtime`, `python.package`, `python.module`, `python.commands.version`, `fetch.tag-format`, `fetch.build-options`,
+`fetch.submodules` (also clone the submodules of the dependency; off by default).
 Groups go into `[optional-deps.<group>.<name>]`.
 
 ### Resolve in CMake
