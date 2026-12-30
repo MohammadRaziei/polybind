@@ -40,7 +40,7 @@ def test_adds_everything_and_the_second_run_adds_nothing(tmp_path: Path) -> None
     assert data["build-system"]["requires"][1].startswith("connective>=")
     assert data["project"]["dynamic"] == ["version"]
     assert data["tool"]["dynamic-metadata"] == [{"provider": "connective.metadata"}]
-    assert data["tool"]["connective"] == {"schema": 1, "vendor": {"path": "cmake/vendor", "deps": True}}
+    assert data["tool"]["connective"] == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["deps", "dispatch", "nanobind"]}}
     assert data["tool"]["cibuildwheel"]["repair-wheel-command"] == "connective repair -w {dest_dir} {wheel}"
     assert "connective[repair]>=" in data["tool"]["cibuildwheel"]["before-build"]
     assert b"# [tool.connective.deps.mylib]" in first
@@ -118,7 +118,7 @@ def test_without_a_header_the_version_is_not_touched(tmp_path: Path) -> None:
 def test_no_deps_and_connective_toml(tmp_path: Path) -> None:
     (tmp_path / "connective.toml").write_text("schema = 1\n")
     assert _init(_project(tmp_path), "--no-deps") == 0
-    assert read_toml(tmp_path / "connective.toml") == {"schema": 1, "vendor": {"path": "cmake/vendor"}}
+    assert read_toml(tmp_path / "connective.toml") == {"schema": 1, "vendor": {"path": "cmake/vendor", "modules": ["dispatch", "nanobind"]}}
     assert "connective" not in read_toml(tmp_path / "pyproject.toml")["tool"]
     assert "deps.mylib" not in (tmp_path / "connective.toml").read_text()
     assert not (tmp_path / "cmake/vendor/connective/ConnectiveDeps.cmake").exists()

@@ -520,12 +520,15 @@ What is wanted is written by hand, what was done is written by the tool.
 ```toml
 [tool.connective.vendor]   # [vendor] in connective.toml
 path = "cmake/vendor"    # inside the project
-deps = true              # ConnectiveDeps.cmake too
+modules = ["deps"]       # deps, dispatch, nanobind
 ```
+
+`modules` is required with `path`: a non-empty list of `deps`, `dispatch`, `nanobind` (`nanobind` brings `dispatch`), naming what
+is copied. `--no-save` is not affected.
 
 `connective.lock` gets `[connective] version` and `[vendor.files]`, one `"name" = "sha256:..."` per vendored file. It replaces the
 `VENDORED` stamp; a stamp that is there is read once and removed. `connective vendor DIR` inside the project saves `[vendor] path`
-(and `deps`) in the settings file, creating `connective.toml` if there is none, then does what `sync` does; a different saved
+and `modules` in the settings file, creating `connective.toml` if there is none, then does what `sync` does; a different saved
 path is an error, and a failed sync restores the settings file. `--no-save`, or a `DIR` outside the project, only copies.
 
 - `connective sync` writes the copy and the lock. `--check` writes nothing and exits 1 on a difference. A file that is neither what
@@ -551,7 +554,7 @@ tests yet, unlike one written by `deps record`. **[done]**
 
 `connective init [--root DIR] [--dry-run] [--no-deps] [--no-dispatch] [--add-missing]`, for a project that has a `pyproject.toml`. With `vendor.path` set it is initialised already: an error unless `--add-missing`. It only inserts text, and refuses a layout it cannot edit safely.
 
-- `connective>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `deps = true`); a commented `[deps.mylib]` template.
+- `connective>=<installed>` in `[build-system].requires`; `[vendor]` (`cmake/vendor`, `modules`: `deps`, `dispatch`, `nanobind`); a commented `[deps.mylib]` template.
 - With `--no-deps` there is no template and no cibuildwheel setting. With `--no-dispatch` as well nothing is vendored and no lock is written: only `[tool.connective]` and the version, and the requirement only when the version is read through connective.
 - Version: only in a header, it becomes dynamic (scikit-build-core or hatchling). Only in `pyproject.toml`: left there. Both and equal: reported. Both and different: an error, nothing is written.
 - With dependencies, cibuildwheel `before-build` and `repair-wheel-command` are added; a table that already has one gets a comment above it.

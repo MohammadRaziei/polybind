@@ -6,6 +6,13 @@ the settings files).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `vendor.deps` is gone. `vendor.modules` is required with `vendor.path` and lists what is copied: `"deps"`,
+  `"dispatch"`, `"nanobind"` (which brings `dispatch`). Replace `deps = true` with
+  `modules = ["deps", "dispatch", "nanobind"]` (or fewer), then run `connective sync`, which removes what is no longer listed.
+- `connective init --no-dispatch` no longer vendors the dispatch helpers (before, only their CMake lines were left out).
+
 ## [0.16.1]
 
 ### Added

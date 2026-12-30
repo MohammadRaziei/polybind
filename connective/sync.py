@@ -7,7 +7,7 @@ What is wanted is written by hand in ``pyproject.toml`` or ``connective.toml``::
 
     [tool.connective.vendor]      # [vendor] in connective.toml
     path = "cmake/vendor"
-    deps = true                 # ConnectiveDeps.cmake too
+    modules = ["deps"]           # deps, dispatch, nanobind
 
 What was done is written by the tool into ``connective.lock``: the connective version and the sha256 of every vendored file.
 A file that is not what the lock says (edited by hand) is never overwritten or removed without ``--force``.
@@ -29,7 +29,7 @@ _PREFIX = "sha256:"
 _REQUIREMENT = r"(?P<head>connective(?:\[[A-Za-z0-9_,.-]+\])?[ \t]*(?:>=|==|~=)[ \t]*)(?P<version>[0-9]+(?:\.[0-9]+)*)"
 
 
-def _settings(root: Path) -> tuple[Path, bool]:
+def _settings(root: Path) -> tuple[Path, tuple[str, ...]]:
     config = load_config(root)
     path = config.get("vendor", "path")
     if not path:
@@ -37,7 +37,7 @@ def _settings(root: Path) -> tuple[Path, bool]:
     relative = PurePosixPath(path.replace("\\", "/"))
     if relative.is_absolute() or ".." in relative.parts or ":" in path:
         raise ConnectiveError(f"vendor.path must be a directory inside the project, not '{path}'")
-    return root / relative / "connective", bool(config.get("vendor", "deps", False))
+    return root / relative / "connective", vendor.selected_modules(config)
 
 
 def _lock(root: Path) -> Lock:
@@ -52,9 +52,8 @@ def _recorded(lock: Lock, target: Path) -> dict[str, str]:
     return vendor._read_stamp(stamp)[1] if stamp.is_file() else {}
 
 
-def _sources(deps: bool) -> dict[str, Path]:
-    files = vendor.FILES + ((vendor.RESOLVER,) if deps else ())
-    return {name: source for source, name in files}
+def _sources(modules: tuple[str, ...]) -> dict[str, Path]:
+    return {name: source for source, name in vendor.module_files(modules)}
 
 
 def _edited(target: Path, recorded: dict[str, str], sources: dict[str, Path]) -> list[str]:
@@ -79,12 +78,12 @@ def _refuse_edited(target: Path, recorded: dict[str, str], sources: dict[str, Pa
 def sync(root: Path, force: bool = False) -> list[str]:
     """Write the vendored copy and the lock; return the names in the copy."""
     check_owner(root)
-    target, deps = _settings(root)
-    sources = _sources(deps)
+    target, modules = _settings(root)
+    sources = _sources(modules)
     lock = _lock(root)
     recorded = _recorded(lock, target)
     _refuse_edited(target, recorded, sources, force)
-    if deps:
+    if "deps" in modules:
         vendor._record_settings(root)
         lock = _lock(root)
     target.mkdir(parents=True, exist_ok=True)
@@ -103,8 +102,8 @@ def sync(root: Path, force: bool = False) -> list[str]:
 def check(root: Path) -> list[str]:
     """What `sync` would change; writes nothing."""
     check_owner(root)
-    target, deps = _settings(root)
-    sources = _sources(deps)
+    target, modules = _settings(root)
+    sources = _sources(modules)
     lock = _lock(root)
     recorded = _recorded(lock, target)
     problems = []
@@ -120,7 +119,7 @@ def check(root: Path) -> list[str]:
             problems.append(f"{name}: not what {LOCK_FILE} records")
         elif recorded[name] != vendor._sha256(sources[name]):
             problems.append(f"{name}: the installed connective has another one")
-    if deps and (problem := vendor._lock_problem(root)):
+    if "deps" in modules and (problem := vendor._lock_problem(root)):
         problems.append(problem)
     return problems
 
@@ -155,8 +154,8 @@ def upgrade(root: Path, force: bool = False, dry_run: bool = False) -> list[str]
             changes[path] = new.encode("utf-8")
     vendored = load_config(root).get("vendor", "path") is not None
     if vendored:  # before any file is edited: an upgrade happens completely or not at all
-        target, deps = _settings(root)
-        _refuse_edited(target, _recorded(_lock(root), target), _sources(deps), force)
+        target, modules = _settings(root)
+        _refuse_edited(target, _recorded(_lock(root), target), _sources(modules), force)
     done = [f"{path.name}: connective -> {version}" for path in changes]
     if dry_run:
         return done + (["vendored copy: would be synced"] if vendored else [])

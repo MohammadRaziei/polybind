@@ -17,6 +17,7 @@ from typing import Any
 
 from connective.config import CONFIG_FILE, PYPROJECT_FILE, ConfigError, load_config, read_toml
 from connective.lock import LOCK_FILE, read_lock, write_lock
+from connective.vendor import selected_modules
 
 # a table header on a line of its own: bare or "quoted" keys joined by dots
 _KEY = r"(?:[A-Za-z0-9_-]+|\"[^\"\n]*\")"
@@ -133,7 +134,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     _commit(root, path, new, expected, args.dry_run)
     print("\n".join(block))
     if not args.dry_run:
-        extra = " (and connective sync)" if load_config(root).get("vendor", "deps") else ""
+        extra = " (and connective sync)" if "deps" in selected_modules(load_config(root)) else ""
         print(f"\nadded to {path.name}. Next: connective deps install, build, then connective deps record{extra}")
         if _parsed_block(block, [*prefix, *group, name]).get("runtime"):
             targets = " ".join(args.target)

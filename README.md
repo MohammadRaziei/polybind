@@ -233,8 +233,11 @@ This writes the following settings, in `connective.toml` if there is one, else i
 ```toml
 [tool.connective.vendor]                  # [vendor] in connective.toml
 path = "cmake/vendor"
-deps = true
+modules = ["deps", "dispatch", "nanobind"]
 ```
+
+`modules` is required and lists what is copied: `deps` is `ConnectiveDeps.cmake`, `dispatch` is `dispatch.hpp` and
+`connective-config.cmake`, `nanobind` is `nanobind.hpp` (and brings `dispatch`). After changing it, run `connective sync`.
 
 `connective.lock` records which file it belongs to; if that file is missing, commands that write the lock refuse to run.
 

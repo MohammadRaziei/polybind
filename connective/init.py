@@ -227,6 +227,10 @@ def _string(value: str) -> str:
     return f"'{value}'" if '"' in value and "'" not in value else json.dumps(value)
 
 
+def _modules(deps: bool, dispatch: bool) -> list[str]:
+    return (["deps"] if deps else []) + (["dispatch", "nanobind"] if dispatch else [])
+
+
 def plan(root: Path, deps: bool, dispatch: bool) -> tuple[dict[Path, str], list[str]]:
     """The files to write (path -> new text) and what to tell the user."""
     pyproject = root / PYPROJECT_FILE
@@ -260,7 +264,9 @@ def plan(root: Path, deps: bool, dispatch: bool) -> tuple[dict[Path, str], list[
     if not dotfile.is_file() and "connective" not in data.get("tool", {}):
         own.append("[tool.connective]\nschema = 1")
     if (deps or dispatch) and "path" not in config.get("vendor", {}):
-        lines = 'path = "cmake/vendor"' + ("\ndeps = true" if deps else "")
+        lines = 'path = "cmake/vendor"'
+        if "modules" not in config.get("vendor", {}):
+            lines += f"\nmodules = {json.dumps(_modules(deps, dispatch))}"
         own.under(f"{prefix}vendor", lines)
     if deps and not config.get("deps") and f"# [{prefix}deps.mylib]" not in own.text:
         own.append(_DEPS_TEMPLATE.format(mark=_MARK, p=prefix))
@@ -301,8 +307,11 @@ def cmd_init(args: argparse.Namespace) -> int:
     if path is not None and not args.add_missing:
         raise ConnectiveError(f"already initialised (vendor.path = '{path}'): use connective sync or connective upgrade, "
                             "or connective init --add-missing to add what is not there")
-    deps = bool(config.get("vendor", "deps", False)) if path is not None else not args.no_deps
-    dispatch = not args.no_dispatch
+    # settings that already choose win over the flags
+    chosen = path is not None or config.get("vendor", "modules") is not None
+    modules = vendor.selected_modules(config) if chosen else ()
+    deps = "deps" in modules if chosen else not args.no_deps
+    dispatch = not args.no_dispatch and (not chosen or "dispatch" in modules)
     pybind11 = dispatch and _pybind11_only(root) if (root / PYPROJECT_FILE).is_file() else False
     dispatch = dispatch and not pybind11
     # nothing to vendor: no dependency resolver and no dispatch helpers (--no-deps --no-dispatch)
@@ -311,7 +320,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     # before anything is written: a vendored file that was changed by hand stops the whole command
     if vendored:
         target = root / (path or "cmake/vendor") / "connective"
-        sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(deps), False)
+        sync._refuse_edited(target, sync._recorded(sync._lock(root), target), sync._sources(modules if chosen else tuple(_modules(deps, dispatch))), False)
     for file, text in changes.items():
         if not args.dry_run:
             file.write_bytes(text.encode("utf-8"))
@@ -336,5 +345,5 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     p.add_argument("--add-missing", action="store_true", help="for an initialised project: add what is not there")
     p.add_argument("--dry-run", action="store_true", help="write nothing: say what would change")
     p.add_argument("--no-deps", action="store_true", help="no native dependency resolver, no template for one")
-    p.add_argument("--no-dispatch", action="store_true", help="do not print the CMake lines of the C++ dispatch helpers")
+    p.add_argument("--no-dispatch", action="store_true", help="do not vendor the C++ dispatch helpers")
     p.set_defaults(func=cmd_init)

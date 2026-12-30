@@ -11,7 +11,7 @@ from connective import repair, sync, vendor
 from connective.errors import ConnectiveError
 from connective.lock import read_lock
 
-SETTINGS = '[build-system]\nrequires = ["connective>=0.1.0",  # keep this comment\n]\n\n[tool.connective.vendor]\npath = "cmake/vendor"\n'
+SETTINGS = '[build-system]\nrequires = ["connective>=0.1.0",  # keep this comment\n]\n\n[tool.connective.vendor]\npath = "cmake/vendor"\nmodules = ["dispatch", "nanobind"]\n'
 
 
 @pytest.fixture(autouse=True)

@@ -20,6 +20,7 @@ import re
 import shutil
 from pathlib import Path
 
+from connective.config import Config
 from connective.errors import ConnectiveError
 
 PACKAGE = Path(__file__).resolve().parent
@@ -34,6 +35,29 @@ FILES: tuple[tuple[Path, str], ...] = (
 # ``--deps``: the dependency resolver too, and the settings it reads as JSON (CMake cannot read TOML), so that a build
 # needs no Python: ``include(DIR/connective/ConnectiveDeps.cmake)`` and ``connective_deps_load() (reads connective.lock)``.
 RESOLVER = (PACKAGE / "cmake" / "ConnectiveDeps.cmake", "ConnectiveDeps.cmake")
+
+# the names of `vendor.modules`, and the files each one brings
+MODULES: dict[str, tuple[str, ...]] = {
+    "deps": ("ConnectiveDeps.cmake",),
+    "dispatch": ("dispatch.hpp", "connective-config.cmake"),
+    "nanobind": ("nanobind.hpp",),
+}
+_NEEDS = {"nanobind": ("dispatch",)}  # nanobind.hpp includes dispatch.hpp
+
+
+def selected_modules(config: Config) -> tuple[str, ...]:
+    """The modules the settings ask for, with what they need."""
+    chosen = config.get("vendor", "modules")
+    if chosen is None:
+        raise ConnectiveError(f"vendor.modules is not set: list what to vendor ({', '.join(MODULES)})")
+    wanted = set(chosen).union(*(_NEEDS.get(name, ()) for name in chosen))
+    return tuple(name for name in MODULES if name in wanted)
+
+
+def module_files(modules: tuple[str, ...]) -> tuple[tuple[Path, str], ...]:
+    """(path in the installed package, name in the copy) of the files of ``modules``."""
+    names = {name for module in modules for name in MODULES[module]}
+    return tuple((source, name) for source, name in (*FILES, RESOLVER) if name in names)
 
 
 def _lock_problem(root: Path) -> str | None:
@@ -162,7 +186,8 @@ def _add_settings(root: Path, relative: str, deps: bool) -> tuple[Path, bytes | 
     text = "schema = 1\n" if before is None else before.decode("utf-8")
     newline = "\r\n" if "\r\n" in text else "\n"
     table = "tool.connective.vendor" if name == "pyproject.toml" else "vendor"
-    block = ["", f"[{table}]", f"path = {json.dumps(relative)}"] + (["deps = true"] if deps else [])
+    modules = (["deps"] if deps else []) + ["dispatch", "nanobind"]
+    block = ["", f"[{table}]", f"path = {json.dumps(relative)}", f"modules = {json.dumps(modules)}"]
     text = text.rstrip() + newline + newline.join(block) + newline
     try:
         tomllib.loads(text)
@@ -187,8 +212,8 @@ def _vendor_and_save(root: Path, directory: Path, deps: bool, force: bool) -> No
         if (root / current).resolve() != directory:
             raise ConnectiveError(f"the settings already vendor to '{current}', not '{relative}' "
                                 "(change vendor.path there, or use --no-save)")
-        if deps and not config.get("vendor", "deps", False):
-            raise ConnectiveError("the settings have no vendor deps: add deps = true there, or use --no-save")
+        if deps and "deps" not in selected_modules(config):
+            raise ConnectiveError('the settings do not vendor deps: add "deps" to vendor.modules there, or use --no-save')
     else:
         saved = _add_settings(root, relative, deps)
     try:
