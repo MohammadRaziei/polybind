@@ -6,15 +6,30 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.17.0]
+
+**Upgrading from 0.16:** first remove `deps` from the `[vendor]` settings. A project that uses the dispatch helpers also sets
+`modules`, for example `["deps", "nanobind"]`. Then run `connective upgrade`.
+
+### Added
+
+- `vendor.modules` chooses what the vendored copy holds: `"deps"` (`ConnectiveDeps.cmake`), `"dispatch"` (`dispatch.hpp`,
+  `connective-config.cmake`), `"nanobind"` (`nanobind.hpp`, which brings `dispatch`). `connective sync` removes the files
+  that are no longer chosen.
+- `connective init --vendor MODULE...` and `connective vendor DIR --modules MODULE...`.
+
 ### Changed
 
-- **Breaking:** `vendor.deps` is replaced by `vendor.modules`: `"deps"`, `"dispatch"`, `"nanobind"` (which brings
-  `dispatch`). The default is `["deps"]`, so a project that uses the dispatch helpers must now list them; `connective sync`
-  removes what is not listed.
-- **Breaking:** `connective init --no-deps` and `--no-dispatch` are replaced by `--vendor MODULE...` (default `deps`,
-  `none` for nothing). `init` no longer looks for pybind11.
-- **Breaking:** `connective vendor --deps` is replaced by `--modules MODULE...` (default `deps`).
+- **Breaking:** the vendored copy holds only `deps` by default. Before, it always held the dispatch helpers.
+- **Breaking:** `connective init` vendors `deps` by default, and `--vendor none` vendors nothing. It no longer looks for
+  pybind11.
 - **Breaking:** `connective.vendor.vendor()` takes the modules as its second argument.
+
+### Removed
+
+- **Breaking:** the `vendor.deps` setting (now an unknown key); use `vendor.modules`.
+- **Breaking:** `connective init --no-deps` and `--no-dispatch`; use `--vendor`.
+- **Breaking:** `connective vendor --deps`; use `--modules`.
 
 ## [0.16.1]
 
