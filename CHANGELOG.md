@@ -6,6 +6,8 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.17.1]
+
 ### Changed
 - `connective upgrade` with nothing to change says whether the project has a versioned connective requirement at all, which
   connective is running and from where, and that it installs nothing.
