@@ -27,7 +27,13 @@
 #   system   find_package() on the normal CMake search path. Never part of `auto`.
 # A provider whose table is missing in the settings (python.*, fetch.url) is off.
 
-include_guard(GLOBAL)
+# Loaded once per configure. A fetched dependency may vendor its own copy (another file, so include_guard would not do) and
+# CMake commands are global: the copy loaded first, the top project's, serves the whole configure. _connective_reload is set
+# after a fetch, to take the functions back from a dependency whose older copy has no such check.
+if(COMMAND connective_deps_load AND NOT _connective_reload)
+    return()
+endif()
+set(_connective_reload FALSE)
 
 set(CONNECTIVE_DEPS_PROVIDER "auto" CACHE STRING "Where the native dependencies come from: auto, lock, python, uv, pip, fetch or system")
 set_property(CACHE CONNECTIVE_DEPS_PROVIDER PROPERTY STRINGS auto lock python uv pip fetch system)
@@ -308,7 +314,7 @@ endfunction()
 function(connective_deps_load)
     cmake_parse_arguments(PARSE_ARGV 0 _a "" "ROOT;JSON" "")
     if(NOT _a_ROOT)
-        set(_a_ROOT "${CMAKE_SOURCE_DIR}")
+        set(_a_ROOT "${PROJECT_SOURCE_DIR}")
     endif()
     if(_a_JSON)
         file(READ "${_a_JSON}" _json)
@@ -788,7 +794,19 @@ function(_connective_deps_provider_fetch name json)
         endif()
     endforeach()
     set(CMAKE_MODULE_PATH "${_connective_module_path}")
+    # A dependency that uses connective itself loads its own settings: ours are put back afterwards.
+    set(_connective_state JSON ROOT PYTHON_EXE FROM_SNAPSHOT)
+    foreach(_key IN LISTS _connective_state)
+        get_property(_connective_saved_${_key} GLOBAL PROPERTY CONNECTIVE_DEPS_${_key})
+    endforeach()
+    set(_connective_file "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
     FetchContent_MakeAvailable(${name})
+    set(_connective_reload TRUE)
+    include("${_connective_file}")
+    set(_connective_reload FALSE)
+    foreach(_key IN LISTS _connective_state)
+        set_property(GLOBAL PROPERTY CONNECTIVE_DEPS_${_key} "${_connective_saved_${_key}}")
+    endforeach()
     string(TOLOWER "${name}" _lname)
     FetchContent_GetProperties(${name})
     set(_src "${${_lname}_SOURCE_DIR}")

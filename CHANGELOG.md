@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+### Fixed
+- A fetched dependency that uses connective no longer redefines the resolver's functions or replaces the settings of the
+  project that fetches it: the copy loaded first serves the whole configure, also when the dependency vendors an older one.
+- `connective_deps_load()` without `ROOT` reads the settings of the current CMake project (`PROJECT_SOURCE_DIR`), not of the
+  top one.
+
 ### Changed
 - A sync that deletes vendored files (also through `upgrade`, `init` and `vendor`) names them and the modules chosen.
 
