@@ -6,6 +6,12 @@ the settings files).
 
 ## [Unreleased]
 
+## [0.18.0]
+
+**Upgrading from 0.17:** run `connective upgrade` to get the fixes into the vendored `ConnectiveDeps.cmake`. A CMake file
+that calls `connective_deps_load()` without `ROOT` below a nested `project()`, and means the top project's settings, now
+passes `ROOT "${CMAKE_SOURCE_DIR}"`.
+
 ### Fixed
 - A fetched dependency that uses connective no longer redefines the resolver's functions or replaces the settings of the
   project that fetches it: the copy loaded first serves the whole configure, also when the dependency vendors an older one.
