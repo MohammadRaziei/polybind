@@ -139,15 +139,19 @@ def _raised(text: str, pattern: re.Pattern[str], version: str, name: str) -> str
     return pattern.sub(replace, text)
 
 
+def _requirement_files(root: Path) -> list[tuple[Path, re.Pattern[str]]]:
+    """The files that can require connective, each with the pattern that finds a versioned requirement in it."""
+    quoted = re.compile(r"(?<=[\"'])" + _REQUIREMENT)
+    line = re.compile(r"(?m)^" + _REQUIREMENT)
+    files = [(root / "pyproject.toml", quoted), *((p, line) for p in sorted(root.glob("requirements*.txt")))]
+    return [(path, pattern) for path, pattern in files if path.is_file()]
+
+
 def upgrade(root: Path, force: bool = False, dry_run: bool = False) -> list[str]:
     """Raise the connective requirements to the installed version, then sync. Only the version number is edited."""
     version = vendor._own_version()
     changes: dict[Path, bytes] = {}
-    quoted = re.compile(r"(?<=[\"'])" + _REQUIREMENT)
-    line = re.compile(r"(?m)^" + _REQUIREMENT)
-    for path, pattern in [(root / "pyproject.toml", quoted), *((p, line) for p in sorted(root.glob("requirements*.txt")))]:
-        if not path.is_file():
-            continue
+    for path, pattern in _requirement_files(root):
         text = path.read_bytes().decode("utf-8")  # bytes: the line endings stay as they are
         new = _raised(text, pattern, version, path.name)
         if new != text:
@@ -191,7 +195,17 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
 def cmd_upgrade(args: argparse.Namespace) -> int:
     done = upgrade(args.root.resolve(), args.force, args.dry_run)
-    print("\n".join(done) if done else f"nothing to do: already at connective {vendor._own_version()}")
+    if done:
+        print("\n".join(done))
+        return 0
+    root = args.root.resolve()
+    installed = f"{vendor._own_version()} (from {Path(__file__).parent})"
+    if any(pattern.search(path.read_bytes().decode("utf-8")) for path, pattern in _requirement_files(root)):
+        print(f"nothing to do: the requirements already match the installed connective {installed}")
+    else:
+        print("nothing to do: no versioned connective requirement in pyproject.toml or requirements*.txt "
+              f"(installed: {installed})")
+    print("upgrade installs nothing; for a newer connective run first: pip install -U connective")
     return 0
 
 
@@ -199,7 +213,7 @@ def add_parser(subs: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
     """Register ``connective sync`` and ``connective upgrade``."""
     for name, func, text in (
         ("sync", cmd_sync, "make the vendored copy and connective.lock match the settings"),
-        ("upgrade", cmd_upgrade, "raise the connective requirements to the installed version, then sync"),
+        ("upgrade", cmd_upgrade, "raise the connective requirements to the installed version, then sync (installs nothing)"),
     ):
         p = subs.add_parser(name, help=text, description=text)
         p.add_argument("--root", type=Path, default=Path.cwd(), help="project directory (default: cwd)")

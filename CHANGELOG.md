@@ -6,6 +6,10 @@ the settings files).
 
 ## [Unreleased]
 
+### Changed
+- `connective upgrade` with nothing to change says whether the project has a versioned connective requirement at all, which
+  connective is running and from where, and that it installs nothing.
+
 ## [0.17.0]
 
 **Upgrading from 0.16:** first remove `deps` from the `[vendor]` settings. A project that uses the dispatch helpers also sets

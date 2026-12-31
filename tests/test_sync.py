@@ -115,3 +115,16 @@ def test_repair_knows_the_architectures_of_a_mac_wheel(tmp_path, arch, required)
     call = repair.command(path, tmp_path, [], [])
     assert call[call.index("--require-archs") + 1] == required
     assert "--require-archs" not in repair.command(path, tmp_path, [], ["--require-archs=arm64"])
+
+
+def test_upgrade_says_why_there_is_nothing_to_do(tmp_path, capsys):
+    from connective.cli import main
+
+    (tmp_path / "pyproject.toml").write_text("[tool.connective]\nschema = 1\n")
+    assert main(["upgrade", "--root", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "no versioned connective requirement" in out and "installs nothing" in out
+
+    (tmp_path / "requirements-dev.txt").write_text(f"connective>={vendor._own_version()}\n")
+    assert main(["upgrade", "--root", str(tmp_path)]) == 0
+    assert "requirements already match" in capsys.readouterr().out
