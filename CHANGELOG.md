@@ -6,6 +6,9 @@ the settings files).
 
 ## [Unreleased]
 
+### Changed
+- A sync that deletes vendored files (also through `upgrade`, `init` and `vendor`) names them and the modules chosen.
+
 ## [0.17.1]
 
 ### Changed

@@ -34,12 +34,14 @@ def test_the_default_is_deps(tmp_path: Path) -> None:
     assert copied(tmp_path) == {"ConnectiveDeps.cmake"}
 
 
-def test_files_no_longer_chosen_are_removed(tmp_path: Path) -> None:
+def test_files_no_longer_chosen_are_removed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     settings(tmp_path, 'modules = ["deps", "nanobind"]')
     sync.sync(tmp_path)
     settings(tmp_path, 'modules = ["deps"]')
+    capsys.readouterr()
     sync.sync(tmp_path)
     assert copied(tmp_path) == {"ConnectiveDeps.cmake"}
+    assert "removed connective-config.cmake, dispatch.hpp, nanobind.hpp" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("lines", ['modules = []', 'modules = ["nope"]', 'modules = "deps"', 'deps = true'])

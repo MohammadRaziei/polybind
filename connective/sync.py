@@ -89,9 +89,14 @@ def sync(root: Path, force: bool = False) -> list[str]:
     target.mkdir(parents=True, exist_ok=True)
     for name, source in sources.items():
         (target / name).write_bytes(source.read_bytes())
-    for name in recorded.keys() - sources.keys():
-        if name == Path(name).name:  # the lock is a file like any other: never remove outside the copy
-            (target / name).unlink(missing_ok=True)
+    removed = []
+    for name in sorted(recorded.keys() - sources.keys()):
+        # the lock is a file like any other: never remove outside the copy
+        if name == Path(name).name and (target / name).is_file():
+            (target / name).unlink()
+            removed.append(name)
+    if removed:  # said here, for every command that syncs: a build may include one of them
+        print(f"removed {', '.join(removed)} (not in vendor.modules: {', '.join(modules)})")
     (target / vendor.STAMP).unlink(missing_ok=True)  # the lock says it now
     lock.connective_version = vendor._own_version()
     lock.vendor_files = {name: _PREFIX + vendor._sha256(source) for name, source in sources.items()}
